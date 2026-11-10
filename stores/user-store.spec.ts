@@ -1,17 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const firestoreMocks = vi.hoisted(() => ({
-  onSnapshot: vi.fn(),
-  doc: vi.fn(),
-  setDoc: vi.fn(),
-  updateDoc: vi.fn(),
-}));
+const firestoreMocks = vi.hoisted(() => {
+  const fieldDelete = Symbol('deleteField()');
+  return {
+    onSnapshot: vi.fn(),
+    doc: vi.fn(),
+    setDoc: vi.fn(),
+    updateDoc: vi.fn(),
+    deleteField: vi.fn(() => fieldDelete),
+    fieldDelete,
+  };
+});
 
 vi.mock('firebase/firestore', () => ({
   doc: firestoreMocks.doc,
   onSnapshot: firestoreMocks.onSnapshot,
   setDoc: firestoreMocks.setDoc,
   updateDoc: firestoreMocks.updateDoc,
+  deleteField: firestoreMocks.deleteField,
 }));
 vi.mock('pinia', () => ({
   acceptHMRUpdate: vi.fn(),
@@ -63,6 +69,8 @@ describe('user profile auth transition isolation', () => {
       firestoreDataConverter: <T>() => ({} as T),
     });
     firestoreMocks.onSnapshot.mockClear();
+    firestoreMocks.updateDoc.mockClear();
+    firestoreMocks.deleteField.mockClear();
   });
 
   it('exposes Firebase auth resolution when the initial signed-out state is confirmed', async () => {
@@ -127,6 +135,67 @@ describe('user profile auth transition isolation', () => {
       expect.anything(),
       { 'settings.lastVisibleRootFolderId': 'folder-a' },
     );
+  });
+
+  it('writes a markdown styling field through the nested profile settings path', async () => {
+    const { useUserStore } = await import('./user-store');
+    const store = useUserStore() as unknown as {
+      updateMarkdownStyle: (field: string, value: string | undefined) => Promise<void>;
+    };
+    authCallback({ uid: 'user-a', getIdToken: async () => 'token-a' });
+    await Promise.resolve();
+    snapshots[0]({ exists: () => true, data: () => profile('user-a'), metadata: { fromCache: false } });
+
+    await store.updateMarkdownStyle('text', '#ff0000');
+
+    expect(firestoreMocks.doc).toHaveBeenCalledWith({}, 'users', 'user-a');
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      { 'settings.markdownStyling.text': '#ff0000' },
+    );
+  });
+
+  it('clears a markdown styling field with a Firestore field delete', async () => {
+    const { useUserStore } = await import('./user-store');
+    const store = useUserStore() as unknown as {
+      updateMarkdownStyle: (field: string, value: string | undefined) => Promise<void>;
+    };
+    authCallback({ uid: 'user-a', getIdToken: async () => 'token-a' });
+    await Promise.resolve();
+    snapshots[0]({ exists: () => true, data: () => profile('user-a'), metadata: { fromCache: false } });
+
+    await store.updateMarkdownStyle('quote', undefined);
+
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledWith(
+      expect.anything(),
+      { 'settings.markdownStyling.quote': firestoreMocks.fieldDelete },
+    );
+  });
+
+  it('does not write a markdown styling field when the user is not ready', async () => {
+    const { useUserStore } = await import('./user-store');
+    const store = useUserStore() as unknown as {
+      updateMarkdownStyle: (field: string, value: string | undefined) => Promise<void>;
+    };
+
+    // No auth callback fired: the signed-in user is still unresolved.
+    await store.updateMarkdownStyle('bold', '#00ff00');
+
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it('does not write a markdown styling field when the profile is not ready', async () => {
+    const { useUserStore } = await import('./user-store');
+    const store = useUserStore() as unknown as {
+      updateMarkdownStyle: (field: string, value: string | undefined) => Promise<void>;
+    };
+    authCallback({ uid: 'user-a', getIdToken: async () => 'token-a' });
+    await Promise.resolve();
+    // The profile snapshot never arrives, so the profile is still unresolved.
+
+    await store.updateMarkdownStyle('italic', '#0000ff');
+
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
   });
 
   it('rejects delayed callbacks from an earlier generation after A to B to A', async () => {

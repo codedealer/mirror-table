@@ -39,6 +39,12 @@ const isLoading = computed(() => {
   return fileIsLoading.value || imageIsLoading.value;
 });
 
+const userStore = useUserStore();
+// The profile is reactive through the existing Firestore listener, so the
+// user's Markdown styling propagates live to this surface, including from
+// another tab.
+const markdownStyles = computed(() => userStore.profile?.settings.markdownStyling);
+
 const toggleEnabled = () => {
   if (!isEditable.value) {
     return;
@@ -107,6 +113,7 @@ const toggleEnabled = () => {
       <div class="title-screen__content__text">
         <MarkdownRenderer
           :source="contentObject?.data ?? ''"
+          :styles="markdownStyles"
         />
       </div>
     </div>

@@ -1,4 +1,8 @@
 .window-container-markdown-renderer {
+  // User styling variables (emitted only when set) with fallbacks to the current
+  // defaults, so an unset state renders byte-for-byte identical to before.
+  color: var(--md-text-color, inherit);
+
   > div > * {
     margin-bottom: 1rem;
   }
@@ -71,15 +75,27 @@
     }
   }
 
+  strong,
+  b {
+    color: var(--md-bold-color, inherit);
+  }
+
+  em,
+  i {
+    color: var(--md-italic-color, inherit);
+  }
+
   blockquote {
     margin: 0.5rem 0;
     padding: 0;
-    border-left: 0.25rem solid var(--va-primary);
+    border-left: 0.25rem solid var(--md-quote-color, var(--va-primary));
     padding-inline-start: 1rem;
     font-size: 1rem;
     line-height: 1.3;
-    color: var(--va-text-primary);
-    opacity: 0.8;
+    color: var(--md-quote-color, var(--va-text-primary));
+    // A custom quote color is rendered as-is (full opacity); the default
+    // treatment keeps the current reduced opacity.
+    opacity: var(--md-quote-opacity, 0.8);
     quotes: '“' '”' '‘' '’';
   }
 

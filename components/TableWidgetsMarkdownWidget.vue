@@ -18,6 +18,12 @@ const tableStore = useTableStore();
 const showPrivateContent = computed(() => {
   return tableStore.mode === TableModes.OWN && props.widget.privateContent;
 });
+
+const userStore = useUserStore();
+// The profile is reactive through the existing Firestore listener, so the
+// user's Markdown styling propagates live to this surface, including from
+// another tab.
+const markdownStyles = computed(() => userStore.profile?.settings.markdownStyling);
 </script>
 
 <template>
@@ -36,7 +42,7 @@ const showPrivateContent = computed(() => {
           />
         </div>
         <div class="widget-content">
-          <MarkdownRenderer :source="widget.content" />
+          <MarkdownRenderer :source="widget.content" :styles="markdownStyles" />
         </div>
       </va-card-content>
     </va-card-block>
@@ -45,7 +51,7 @@ const showPrivateContent = computed(() => {
       class="widget-private-content"
     >
       <va-card-content>
-        <MarkdownRenderer :source="widget.privateContent" />
+        <MarkdownRenderer :source="widget.privateContent" :styles="markdownStyles" />
       </va-card-content>
     </va-card-block>
   </va-card>

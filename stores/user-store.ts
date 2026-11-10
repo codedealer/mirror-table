@@ -1,7 +1,7 @@
 import type { User } from 'firebase/auth';
 import type { DiceRollerMacro } from '~/models/Dice';
-import type { DynamicPanelContentType, Profile, SelectionGroup } from '~/models/types';
-import { doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
+import type { DynamicPanelContentType, MarkdownStyles, Profile, SelectionGroup } from '~/models/types';
+import { deleteField, doc, onSnapshot, setDoc, updateDoc } from 'firebase/firestore';
 import { acceptHMRUpdate, defineStore, skipHydrate } from 'pinia';
 import { ProfileFactory } from '~/models/Profile';
 import { useGoogleAuthStore } from '~/stores/google-auth-store';
@@ -205,6 +205,25 @@ export const useUserStore = defineStore('user', () => {
     });
   };
 
+  const updateMarkdownStyle = async (
+    field: keyof MarkdownStyles,
+    value: string | undefined,
+  ) => {
+    if (!user.value || !profile.value) {
+      return;
+    }
+    const profileRef = doc($db, 'users', user.value.uid).withConverter(
+      firestoreDataConverter<Profile>(),
+    );
+    // An unset color clears the field via a Firestore field delete so the
+    // profile keeps its "field absent = default" state instead of storing
+    // empty strings.
+    const clear = value === undefined || value === '';
+    await updateDoc(profileRef, {
+      [`settings.markdownStyling.${field}`]: clear ? deleteField() : value,
+    });
+  };
+
   return {
     user,
     profile,
@@ -217,6 +236,7 @@ export const useUserStore = defineStore('user', () => {
     updateDiceRollerSavedMacros,
     updateLayoutPanelPin,
     updateLayoutGroupActive,
+    updateMarkdownStyle,
   };
 });
 

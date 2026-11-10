@@ -27,6 +27,12 @@ const isTrashed = computed(() => !!props.widget.trashed);
 // Quick edit mode for numerical stats (only for owners)
 const canQuickEdit = computed(() => tableStore.mode === TableModes.OWN && !isTrashed.value);
 
+const userStore = useUserStore();
+// The profile is reactive through the existing Firestore listener, so the
+// user's Markdown styling propagates live to this surface, including from
+// another tab.
+const markdownStyles = computed(() => userStore.profile?.settings.markdownStyling);
+
 // Track which stat is currently being edited
 const editingStat = ref<'body' | 'mind' | 'bleed' | 'scars' | null>(null);
 
@@ -210,7 +216,7 @@ const handleBlur = (stat: 'body' | 'mind' | 'bleed' | 'scars') => {
               <span v-else>{{ widget.player.scars }}</span>
             </div>
           </div>
-          <MarkdownRenderer :source="widget.content" />
+          <MarkdownRenderer :source="widget.content" :styles="markdownStyles" />
         </div>
       </va-card-content>
     </va-card-block>
@@ -219,7 +225,7 @@ const handleBlur = (stat: 'body' | 'mind' | 'bleed' | 'scars') => {
       class="widget-private-content"
     >
       <va-card-content>
-        <MarkdownRenderer :source="widget.privateContent" />
+        <MarkdownRenderer :source="widget.privateContent" :styles="markdownStyles" />
       </va-card-content>
     </va-card-block>
   </va-card>

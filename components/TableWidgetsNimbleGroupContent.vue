@@ -19,6 +19,12 @@ const emit = defineEmits<{
   updatePlayerWounds: [actor: WidgetNimbleGroupActorPlayer, current: NimbleNumber, max: NimbleNumber];
 }>();
 
+const userStore = useUserStore();
+// The profile is reactive through the existing Firestore listener, so the
+// user's Markdown styling propagates live to this surface, including from
+// another tab.
+const markdownStyles = computed(() => userStore.profile?.settings.markdownStyling);
+
 const conditionDraft = ref<Record<string, string>>({});
 const conditionPopoverOpen = ref<Record<string, boolean>>({});
 const hitPointDraft = ref<Record<string, { current: string; max: string; temp: string; damage: string }>>({});
@@ -211,7 +217,7 @@ const updatePlayerWounds = (actor: WidgetNimbleGroupActorPlayer) => {
           @keydown.enter.prevent="isActorContentCollapsed(actor.id) && toggleActorContent(actor.id)"
           @keydown.space.prevent="isActorContentCollapsed(actor.id) && toggleActorContent(actor.id)"
         >
-          <MarkdownRenderer :source="actor.content" />
+          <MarkdownRenderer :source="actor.content" :styles="markdownStyles" />
         </div>
         <div
           v-if="props.isOwner && actor.privateContent"
@@ -225,7 +231,7 @@ const updatePlayerWounds = (actor: WidgetNimbleGroupActorPlayer) => {
           @keydown.enter.prevent="isActorContentCollapsed(actor.id) && toggleActorContent(actor.id)"
           @keydown.space.prevent="isActorContentCollapsed(actor.id) && toggleActorContent(actor.id)"
         >
-          <MarkdownRenderer :source="actor.privateContent" />
+          <MarkdownRenderer :source="actor.privateContent" :styles="markdownStyles" />
         </div>
       </article>
     </va-card-content>

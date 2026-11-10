@@ -27,6 +27,12 @@ const {
     height: 400,
   },
 });
+
+const userStore = useUserStore();
+// The profile is reactive through the existing Firestore listener, so the
+// user's Markdown styling propagates live to this surface, including from
+// another tab.
+const markdownStyles = computed(() => userStore.profile?.settings.markdownStyling);
 </script>
 
 <template>
@@ -50,6 +56,7 @@ const {
       v-if="media"
       v-show="!window.content.editing"
       :source="media.data"
+      :styles="markdownStyles"
     />
   </div>
 </template>

@@ -55,6 +55,19 @@ export interface ProfileLayoutSidebarSettings {
   layers?: ProfileLayoutLayersSettings;
 }
 
+/**
+ * Per-user Markdown styling. Each field is an optional hex color (e.g. `#ff0000`,
+ * `#f00`). A field that is absent, empty, or otherwise invalid means "default" —
+ * the treatment renders exactly as it does today. Persisted at
+ * `Profile.settings.markdownStyling`; absent fields are valid (no migration).
+ */
+export interface MarkdownStyles {
+  text?: string;
+  bold?: string;
+  italic?: string;
+  quote?: string;
+}
+
 /** /users/:id/ */
 export interface Profile {
   settings: {
@@ -67,6 +80,7 @@ export interface Profile {
     layout?: {
       sidebar?: ProfileLayoutSidebarSettings;
     };
+    markdownStyling?: MarkdownStyles;
   };
 }
 

@@ -11,6 +11,11 @@ const prototypes = [
     description: 'Explore local image crops and a mock parent save flow.',
   },
   {
+    id: 'markdown-styling',
+    label: 'Markdown styling',
+    description: 'Pick colors per Markdown treatment and watch a live sample re-render.',
+  },
+  {
     id: 'nimble-group',
     label: 'Nimble group',
     description: 'Exercise the Nimble group widget with local mock actors.',
@@ -105,6 +110,16 @@ const localDiceMacroAdapter = {
       >
         <VaCardTitle>Image framing lab</VaCardTitle>
         <VaCardContent><DevImageFramingLab /></VaCardContent>
+      </VaCard>
+
+      <VaCard
+        v-else-if="activePrototype === 'markdown-styling'"
+        class="prototype-view__content"
+      >
+        <VaCardTitle>Markdown styling lab</VaCardTitle>
+        <VaCardContent>
+          <DevMarkdownStylingLab />
+        </VaCardContent>
       </VaCard>
 
       <VaCard
