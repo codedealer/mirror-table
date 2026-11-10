@@ -9,3 +9,7 @@ In Owner mode, which is the target for the interface, screen real estate is extr
 Respect visual hierarchy.
 
 Don't use `primary` button on secondary elements (popups, multi-panels). For large buttons prefer `primary-dark` as it has better contrast. Where space is limited, prefer using naked icon buttons with auxiliary text as either a tooltip or a title. Icon buttons are allowed to have `primary` color, non-critical components should still use `primary-dark` or `secondary`.
+
+#### Use language agnostic hotkey definitions
+
+If you register a new hotkey, its handler should work reliably regardless of the user's keyboard layout. In practice that means using event codes (see existing examples of hotkey handlers in the codebase).
