@@ -90,21 +90,28 @@ const insertLinePrefix = (prefix: string) => {
 };
 
 const onKeydown = (e: KeyboardEvent) => {
+  // Bail before preventDefault so a disabled editor never swallows keystrokes.
+  if (props.disabled) {
+    return;
+  }
+
   const mod = e.ctrlKey || e.metaKey;
 
-  if (mod && !e.shiftKey && e.key === 'b') {
+  // Match on KeyboardEvent.code (physical key position) so the hotkeys keep
+  // working regardless of the active keyboard layout.
+  if (mod && !e.shiftKey && e.code === 'KeyB') {
     e.preventDefault();
     wrapSelection('**', '**');
-  } else if (mod && !e.shiftKey && e.key === 'i') {
+  } else if (mod && !e.shiftKey && e.code === 'KeyI') {
     e.preventDefault();
     wrapSelection('*', '*');
-  } else if (mod && e.shiftKey && (e.key === 'x' || e.key === 'X')) {
+  } else if (mod && e.shiftKey && e.code === 'KeyX') {
     e.preventDefault();
     wrapSelection('~~', '~~');
-  } else if (mod && !e.shiftKey && e.key === 'e') {
+  } else if (mod && !e.shiftKey && e.code === 'KeyE') {
     e.preventDefault();
     wrapSelection('`', '`');
-  } else if (e.key === 'Tab' && !e.shiftKey) {
+  } else if (e.code === 'Tab' && !e.shiftKey) {
     e.preventDefault();
     wrapSelection('  ', '');
   }
