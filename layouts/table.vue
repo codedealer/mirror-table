@@ -1,12 +1,5 @@
 <script setup lang="ts">
-const userStore = useUserStore();
 const layoutStore = useLayoutStore();
-
-watchEffect(() => {
-  if (!userStore.isLoggedIn) {
-    return navigateTo('/');
-  }
-});
 </script>
 
 <template>

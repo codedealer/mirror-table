@@ -1,11 +1,4 @@
 <script setup lang="ts">
-const userStore = useUserStore();
-watchEffect(() => {
-  if (!userStore.isLoggedIn) {
-    navigateTo('/');
-  }
-});
-
 useServerSeoMeta({
   title: 'Dashboard',
 });

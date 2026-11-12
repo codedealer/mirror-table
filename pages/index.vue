@@ -10,14 +10,6 @@ useServerSeoMeta({
 definePageMeta({
   layout: false,
 });
-
-const userStore = useUserStore();
-
-watchEffect(() => {
-  if (userStore.isLoggedIn) {
-    navigateTo('/dashboard');
-  }
-});
 </script>
 
 <template>

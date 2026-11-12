@@ -78,10 +78,20 @@ describe('user profile auth transition isolation', () => {
     const store = useUserStore() as unknown as {
       isAuthResolved: { value: boolean };
       user: { value: { uid: string } | null };
+      waitForAuthResolved: () => Promise<void>;
     };
 
     expect(store.isAuthResolved.value).toBe(false);
+    let resolved = false;
+    const waiting = store.waitForAuthResolved().then(() => {
+      resolved = true;
+    });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
     authCallback(null);
+    await waiting;
+    expect(resolved).toBe(true);
     expect(store.isAuthResolved.value).toBe(true);
     expect(store.user.value).toBeNull();
   });

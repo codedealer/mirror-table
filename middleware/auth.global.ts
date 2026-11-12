@@ -11,13 +11,33 @@ export default defineNuxtRouteMiddleware(async (to, _from) => {
   }
 
   const userStore = useUserStore();
+  return handleAuthRoute(to, userStore, import.meta.client);
+});
 
-  const publicRoutes = ['/', '/d'];
-  if (!userStore.isLoggedIn) {
-    if (!publicRoutes.includes(to.path)) {
-      return navigateTo('/');
-    }
-  } else if (to.path === '/') {
+/**
+ * Apply auth-dependent route decisions after Firebase has reported its initial
+ * state. SSR intentionally leaves the route undecided because Firebase Auth is
+ * initialized only in the browser.
+ */
+export async function handleAuthRoute(
+  to: { path: string },
+  userStore: Pick<ReturnType<typeof useUserStore>, 'isAuthResolved' | 'user' | 'waitForAuthResolved'>,
+  isClient: boolean,
+) {
+  if (!isClient) {
+    return;
+  }
+
+  if (!userStore.isAuthResolved) {
+    await userStore.waitForAuthResolved();
+  }
+
+  const isPublicRoute = ['/', '/d'].includes(to.path);
+  if (!userStore.user && !isPublicRoute) {
+    return navigateTo('/');
+  }
+
+  if (userStore.user && to.path === '/') {
     return navigateTo('/dashboard');
   }
-});
+}

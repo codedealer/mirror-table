@@ -28,6 +28,16 @@ export const useUserStore = defineStore('user', () => {
   const isAuthenticated = computed(() => !!profile.value);
 
   let unsubFromProfileUpdates = () => {};
+  let authResolvedWaiters: Array<() => void> = [];
+  const waitForAuthResolved = () => {
+    if (isAuthResolved.value) {
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+      authResolvedWaiters.push(resolve);
+    });
+  };
   // Incremented for every auth event so callbacks from an earlier event cannot
   // become valid again when the same UID signs back in (A → B → A).
   let authGeneration = 0;
@@ -74,6 +84,8 @@ export const useUserStore = defineStore('user', () => {
 
   $auth && $auth.onAuthStateChanged(async (authUser) => {
     isAuthResolved.value = true;
+    authResolvedWaiters.forEach(resolve => resolve());
+    authResolvedWaiters = [];
     const generation = ++authGeneration;
     const identityChanged = user.value?.uid !== authUser?.uid;
     // In a direct A → B transition Firebase changes auth identity before the B
@@ -228,6 +240,7 @@ export const useUserStore = defineStore('user', () => {
     user,
     profile,
     isAuthResolved,
+    waitForAuthResolved,
     authorizationInfo: skipHydrate(authorizationInfo),
     isLoggedIn,
     isAuthenticated,

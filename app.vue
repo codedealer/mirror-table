@@ -1,8 +1,12 @@
 <script setup lang="ts">
+const userStore = useUserStore();
+const route = useRoute();
+const { isAuthPending } = useAuthRouteBoundary(userStore, route);
 </script>
 
 <template>
-  <NuxtLayout>
+  <AuthPending v-if="isAuthPending" />
+  <NuxtLayout v-else>
     <NuxtPage />
   </NuxtLayout>
 </template>
