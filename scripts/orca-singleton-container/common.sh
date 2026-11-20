@@ -19,6 +19,8 @@ KNOWN_HOSTS_FILE="${HOME}/.ssh/known_hosts"
 ORCA_LOCAL_CONFIG="${ORCA_LOCAL_CONFIG:-$HOME/.config/orca/mirror-table.env}"
 
 compose() {
+  resolve_pi_sync_version
+  resolve_pnpm_version
   docker compose --project-name "$COMPOSE_PROJECT_NAME" --file "$COMPOSE_FILE" "$@"
 }
 
@@ -29,6 +31,24 @@ fail() {
 
 log() {
   printf '[orca-singleton] %s\n' "$*" >&2
+}
+
+resolve_pi_sync_version() {
+  [[ -n "${PI_SYNC_VERSION:-}" ]] && return
+  command -v pi-sync >/dev/null || fail "install pi-sync on the host before building so the container can match its setup status"
+  PI_SYNC_VERSION="$(pi-sync --version | sed -n 's/.*"version": "\([^"]*\)".*/\1/p')"
+  [[ -n "$PI_SYNC_VERSION" ]] || fail "could not determine the host pi-sync version"
+  export PI_SYNC_VERSION
+  log "matching container pi-sync version to host: ${PI_SYNC_VERSION}"
+}
+
+resolve_pnpm_version() {
+  [[ -n "${PNPM_VERSION:-}" ]] && return
+  PNPM_VERSION="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const m=/^pnpm@([^+]+)$/.exec(p.packageManager || ""); if (!m) process.exit(1); process.stdout.write(m[1])' "${PROJECT_ROOT}/package.json")" \
+    || fail "package.json must pin pnpm in packageManager before building the container"
+  [[ "$PNPM_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "unsupported pnpm packageManager version: ${PNPM_VERSION}"
+  export PNPM_VERSION
+  log "using project pnpm version: ${PNPM_VERSION}"
 }
 
 # Keep machine-specific network configuration outside the checkout. An

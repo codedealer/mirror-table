@@ -7,6 +7,7 @@ source "${SCRIPT_DIR}/common.sh"
 [[ -f "$ORCA_CLIENT_PRIVATE_KEY" ]] || fail "client identity missing: $ORCA_CLIENT_PRIVATE_KEY"
 [[ -f "${ORCA_STATE_DIR}/authorized_keys" ]] || fail "run setup.sh before orca-up.sh"
 [[ -f "${ORCA_STATE_DIR}/ssh-host-keys/ssh_host_ed25519_key" ]] || fail "run setup.sh before orca-up.sh"
+resolve_pi_sync_version
 compose config --quiet
 
 # Starting is deliberately separate from building/recreating. This preserves
@@ -60,21 +61,29 @@ else
   log "pinned the Docker-verified host key for ${endpoint} in ${KNOWN_HOSTS_FILE}"
 fi
 
-remote_check="$(printf 'project_root=%q; export project_root; %s' "$PROJECT_ROOT" 'set -eu
+remote_check="$(printf 'project_root=%q; worktree_root=%q; export project_root worktree_root; %s' "$PROJECT_ROOT" "$ORCA_WORKTREE_ROOT" 'set -eu
    printf "SSH user: "; id
    test "${ORCA_CLI_COMMAND:-}" = orca || { printf "ORCA_CLI_COMMAND is unset or incorrect: %s\\n" "${ORCA_CLI_COMMAND:-<unset>}" >&2; exit 1; }
    test "${ORCA_SINGLETON_CONTAINER:-}" = true || { printf "ORCA_SINGLETON_CONTAINER is unset or incorrect: %s\\n" "${ORCA_SINGLETON_CONTAINER:-<unset>}" >&2; exit 1; }
+   test "${PI_CODING_AGENT_DIR:-}" = /home/node/.pi/agent || { printf "PI_CODING_AGENT_DIR is unset or incorrect: %s\\n" "${PI_CODING_AGENT_DIR:-<unset>}" >&2; exit 1; }
+   test "${PI_SYNC_REPO_DIR:-}" = /home/node/.pi-sync/setup || { printf "PI_SYNC_REPO_DIR is unset or incorrect: %s\\n" "${PI_SYNC_REPO_DIR:-<unset>}" >&2; exit 1; }
    cd "$project_root"
    printf "Project root: "; git rev-parse --show-toplevel
    test -w "$project_root"
+   test -w "$worktree_root" || { printf "Linked-worktree parent is not writable: %s\\n" "$worktree_root" >&2; exit 1; }
    printf "Tools:"
-   for tool in git node pnpm pi gh make g++ python3; do command -v "$tool"; done
+   for tool in git node pnpm pi pi-sync gh make g++ python3; do command -v "$tool"; done
    global_bin_dir=/home/node/.local/share/pnpm/bin
    case ":$PATH:" in *":$global_bin_dir:"*) ;; *) printf "pnpm global bin directory is not in PATH: %s\\n" "$global_bin_dir" >&2; exit 1 ;; esac
    test "$(pnpm config get global-bin-dir)" = "$global_bin_dir" || { printf "pnpm global-bin-dir is incorrect: %s\\n" "$(pnpm config get global-bin-dir)" >&2; exit 1; }
-   command -v pi >/dev/null || { printf "Pi is not available in PATH\\n" >&2; exit 1; }
+   command -v pi >/dev/null || { printf "Pi is not available in PATH\\n"; exit 1; }
+   test -d "$PI_CODING_AGENT_DIR" || { printf "Pi agent directory is missing: %s\\n" "$PI_CODING_AGENT_DIR" >&2; exit 1; }
+   test -w /home/node/.config || { printf "User config directory is not writable: /home/node/.config\\n" >&2; exit 1; }
+   test -d "$PI_SYNC_REPO_DIR/.git" || test -f "$PI_SYNC_REPO_DIR/.git" || { printf "Pi Sync setup checkout is not mounted: %s\\n" "$PI_SYNC_REPO_DIR" >&2; exit 1; }
    printf "Node: "; node --version
    printf "pnpm: "; pnpm --version
+   printf "Pi: "; pi --version
+   printf "Pi Sync: "; pi-sync --version
    expected_store_dir=/home/node/.local/share/pnpm/store
    test "${PNPM_CONFIG_STORE_DIR:-}" = "$expected_store_dir" || { printf "PNPM_CONFIG_STORE_DIR is unset or incorrect: %s\\n" "${PNPM_CONFIG_STORE_DIR:-<unset>}" >&2; exit 1; }
    configured_store_dir="$(pnpm config get store-dir)"
@@ -90,9 +99,12 @@ remote_check="$(printf 'project_root=%q; export project_root; %s' "$PROJECT_ROOT
    test -f "$cache_probe"
    rm "$cache_probe"
    printf "pnpm store dir: %s\\npnpm store path: %s (named volume write probe passed)\\n" "$configured_store_dir" "$store_path"
-   printf "Pi: "; pi --version
+   printf "Pi Sync status (no fetch):\\n"
+   pi-sync status --no-fetch --repo "$PI_SYNC_REPO_DIR" --agent-dir "$PI_CODING_AGENT_DIR"
+   printf "Pi Sync plan (no fetch):\\n"
+   pi-sync plan --no-fetch --repo "$PI_SYNC_REPO_DIR" --agent-dir "$PI_CODING_AGENT_DIR"
    gh auth status >/dev/null
-   printf "GitHub CLI authentication: available (read-only host config)\n"
+   printf "GitHub CLI authentication: available (read-only host config)\\n"
    printf "llama-swap: "; getent hosts llama-swap')"
 ssh -i "$ORCA_CLIENT_PRIVATE_KEY" \
   -p "$ORCA_SSH_PORT" \
