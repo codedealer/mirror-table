@@ -36,7 +36,8 @@ log() {
 resolve_pi_sync_version() {
   [[ -n "${PI_SYNC_VERSION:-}" ]] && return
   command -v pi-sync >/dev/null || fail "install pi-sync on the host before building so the container can match its setup status"
-  PI_SYNC_VERSION="$(pi-sync --version | sed -n 's/.*"version": "\([^"]*\)".*/\1/p')"
+  PI_SYNC_VERSION="$(pi-sync --version --json | sed -nE \
+    's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p')"
   [[ -n "$PI_SYNC_VERSION" ]] || fail "could not determine the host pi-sync version"
   export PI_SYNC_VERSION
   log "matching container pi-sync version to host: ${PI_SYNC_VERSION}"
