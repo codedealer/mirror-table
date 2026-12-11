@@ -40,7 +40,7 @@ PermitUserEnvironment no
 Subsystem sftp internal-sftp
 Include $tmp/runtime/session-env.conf
 EOF
-SSHD_CONFIG="$tmp/sshd_config" SSHD_RUNTIME_DIR="$tmp/runtime" \
+SSHD_CONFIG="$tmp/sshd_config" SSHD_RUNTIME_DIR="$tmp/runtime" SSHD_PROFILE_DIR="$tmp/profile" \
   ORCA_SSH_EXTRA_PATH="$tmp/toolchain/bin" "$SCRIPT_DIR/sshd-entrypoint.sh" >"$tmp/sshd.log" 2>&1 &
 sshd_pid=$!
 ready=0
@@ -68,4 +68,8 @@ output="$(ssh -i "$tmp/client" -p "$port" -o IdentitiesOnly=yes -o StrictHostKey
 grep -Fq "$expected_path" <<< "$output"
 grep -Fq "$tmp/toolchain/bin/pi" <<< "$output"
 grep -Fq "$tmp/toolchain/bin/pi-sync" <<< "$output"
-echo 'Non-login SSH session retained project pnpm precedence and resolved host-toolchain launchers.'
+grep -Fq "$expected_path" "$tmp/profile/orca-session-path.sh"
+login_output="$(PATH=/usr/bin:/bin bash -c 'source "$1"; command -v pi; command -v pi-sync' _ "$tmp/profile/orca-session-path.sh")"
+grep -Fq "$tmp/toolchain/bin/pi" <<< "$login_output"
+grep -Fq "$tmp/toolchain/bin/pi-sync" <<< "$login_output"
+echo 'Login and non-login SSH PATHs preserve project pnpm precedence and resolve host-toolchain launchers.'

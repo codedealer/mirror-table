@@ -3,7 +3,8 @@ set -euo pipefail
 
 runtime_dir="${SSHD_RUNTIME_DIR:-/run/sshd}"
 config="${SSHD_CONFIG:-/etc/ssh/sshd_config}"
-mkdir -p "$runtime_dir"
+profile_dir="${SSHD_PROFILE_DIR:-/etc/profile.d}"
+mkdir -p "$runtime_dir" "$profile_dir"
 
 # OpenSSH resets the environment for every session. SetEnv is therefore the
 # authoritative PATH for both login and non-login SSH commands; the container
@@ -35,4 +36,8 @@ fi
   printf ' %s' "${session_env[@]}"
   printf '\n'
 } > "${runtime_dir}/session-env.conf"
+# Login shells reset PATH in /etc/profile before sourcing profile.d. Preserve the same
+# validated PATH for Orca's interactive/login terminals as for non-login SSH commands.
+printf 'export PATH="%s"\n' "$session_path" > "$profile_dir/orca-session-path.sh"
+chmod 0644 "$profile_dir/orca-session-path.sh"
 exec /usr/sbin/sshd -D -e -f "$config"
