@@ -19,9 +19,14 @@ KNOWN_HOSTS_FILE="${HOME}/.ssh/known_hosts"
 ORCA_LOCAL_CONFIG="${ORCA_LOCAL_CONFIG:-$HOME/.config/orca/mirror-table.env}"
 
 compose() {
-  resolve_pi_sync_version
   resolve_pnpm_version
-  docker compose --project-name "$COMPOSE_PROJECT_NAME" --file "$COMPOSE_FILE" "$@"
+  local files=(--file "$COMPOSE_FILE")
+  if [[ -n "${ORCA_COMPOSE_OVERLAY:-}" ]]; then
+    [[ "$ORCA_COMPOSE_OVERLAY" == /* && -f "$ORCA_COMPOSE_OVERLAY" ]] \
+      || fail "ORCA_COMPOSE_OVERLAY must name an absolute existing file: ${ORCA_COMPOSE_OVERLAY}"
+    files+=(--file "$ORCA_COMPOSE_OVERLAY")
+  fi
+  docker compose --project-name "$COMPOSE_PROJECT_NAME" "${files[@]}" "$@"
 }
 
 fail() {
@@ -33,16 +38,6 @@ log() {
   printf '[orca-singleton] %s\n' "$*" >&2
 }
 
-resolve_pi_sync_version() {
-  [[ -n "${PI_SYNC_VERSION:-}" ]] && return
-  command -v pi-sync >/dev/null || fail "install pi-sync on the host before building so the container can match its setup status"
-  PI_SYNC_VERSION="$(pi-sync --version --json | sed -nE \
-    's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p')"
-  [[ -n "$PI_SYNC_VERSION" ]] || fail "could not determine the host pi-sync version"
-  export PI_SYNC_VERSION
-  log "matching container pi-sync version to host: ${PI_SYNC_VERSION}"
-}
-
 resolve_pnpm_version() {
   [[ -n "${PNPM_VERSION:-}" ]] && return
   PNPM_VERSION="$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); const m=/^pnpm@([^+]+)$/.exec(p.packageManager || ""); if (!m) process.exit(1); process.stdout.write(m[1])' "${PROJECT_ROOT}/package.json")" \
@@ -52,11 +47,14 @@ resolve_pnpm_version() {
   log "using project pnpm version: ${PNPM_VERSION}"
 }
 
-# Keep machine-specific network configuration outside the checkout. An
-# explicitly exported environment variable takes precedence over this file.
-if [[ -z "${ORCA_SSH_BIND_IP:-}" && -f "$ORCA_LOCAL_CONFIG" ]]; then
-  # This is a user-owned shell config; only load a file you trust.
+# Load trusted user-owned configuration, while exported values take precedence.
+_saved_bind_ip="${ORCA_SSH_BIND_IP:-}"
+_saved_overlay="${ORCA_COMPOSE_OVERLAY:-}"
+if [[ -f "$ORCA_LOCAL_CONFIG" ]]; then
   source "$ORCA_LOCAL_CONFIG"
 fi
+[[ -z "$_saved_bind_ip" ]] || ORCA_SSH_BIND_IP="$_saved_bind_ip"
+[[ -z "$_saved_overlay" ]] || ORCA_COMPOSE_OVERLAY="$_saved_overlay"
 [[ -n "${ORCA_SSH_BIND_IP:-}" ]] || fail "set ORCA_SSH_BIND_IP to this host's LAN address, or configure it in ${ORCA_LOCAL_CONFIG}"
 export ORCA_SSH_BIND_IP
+[[ -z "${ORCA_COMPOSE_OVERLAY:-}" ]] || export ORCA_COMPOSE_OVERLAY

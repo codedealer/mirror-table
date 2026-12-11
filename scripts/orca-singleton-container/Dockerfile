@@ -2,7 +2,6 @@ FROM node:24-bookworm
 
 ARG PNPM_MINIMUM_RELEASE_AGE=1440
 ARG PNPM_VERSION
-ARG PI_SYNC_VERSION
 
 RUN mkdir -p /etc/apt/keyrings \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
@@ -35,9 +34,7 @@ ENV PNPM_HOME=/home/node/.local/share/pnpm \
     PNPM_CONFIG_MINIMUM_RELEASE_AGE=${PNPM_MINIMUM_RELEASE_AGE} \
     PATH=/home/node/.local/share/pnpm/bin:/home/node/.local/share/pnpm:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
     NO_PROXY=localhost,127.0.0.1,llama-swap \
-    no_proxy=localhost,127.0.0.1,llama-swap \
-    PI_CODING_AGENT_DIR=/home/node/.pi/agent \
-    PI_SYNC_REPO_DIR=/home/node/.pi-sync/setup
+    no_proxy=localhost,127.0.0.1,llama-swap
 
 # The GitHub CLI mount is a read-only child of .config; other user tools need the parent writable.
 RUN npm install --global --before="$(date -u -d "${PNPM_MINIMUM_RELEASE_AGE} minutes ago" '+%Y-%m-%dT%H:%M:%SZ')" pnpm@${PNPM_VERSION} \
@@ -48,15 +45,6 @@ RUN npm install --global --before="$(date -u -d "${PNPM_MINIMUM_RELEASE_AGE} min
       > /etc/profile.d/pnpm.sh \
  && chmod 0644 /etc/profile.d/pnpm.sh
 
-USER node
-RUN PNPM_CONFIG_STORE_DIR=/home/node/.local/share/pnpm/image-store \
-    pnpm add -g --ignore-scripts @earendil-works/pi-coding-agent \
- && npm install --global --prefix "$PNPM_HOME" --ignore-scripts "@codedealer/pi-sync@${PI_SYNC_VERSION}" \
- && test "$(pnpm config get global-bin-dir)" = "$PNPM_CONFIG_GLOBAL_BIN_DIR" \
- && command -v pi \
- && command -v pi-sync \
- && pi --version \
- && pi-sync --version | grep -Fq "\"version\": \"${PI_SYNC_VERSION}\""
 
 USER root
 # OpenSSH refuses public-key authentication for accounts with a locked ('!')
@@ -64,6 +52,9 @@ USER root
 # allowing key authentication; password and keyboard-interactive auth are
 # explicitly disabled in sshd_config.
 RUN usermod --password '*' node
+
+COPY sshd-entrypoint.sh /usr/local/bin/sshd-entrypoint.sh
+RUN chmod 0755 /usr/local/bin/sshd-entrypoint.sh
 
 COPY sshd_config /etc/ssh/sshd_config
 

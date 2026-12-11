@@ -9,11 +9,10 @@ services:
       args:
         PNPM_MINIMUM_RELEASE_AGE: ${PNPM_MINIMUM_RELEASE_AGE:-1440}
         PNPM_VERSION: ${PNPM_VERSION:?Set from package.json by common.sh}
-        PI_SYNC_VERSION: ${PI_SYNC_VERSION:?Run build.sh to select the host pi-sync version}
     container_name: orca-mirror-table-dev
     restart: unless-stopped
     init: true
-    command: ["/usr/sbin/sshd", "-D", "-e", "-f", "/etc/ssh/sshd_config"]
+    command: ["/usr/local/bin/sshd-entrypoint.sh"]
     stop_grace_period: 20s
     ports:
       - "${ORCA_SSH_BIND_IP:?Set ORCA_SSH_BIND_IP in your environment or local config}:${ORCA_SSH_PORT:-6223}:22/tcp"
@@ -22,8 +21,6 @@ services:
     environment:
       ORCA_CLI_COMMAND: orca
       ORCA_SINGLETON_CONTAINER: "true"
-      PI_CODING_AGENT_DIR: /home/node/.pi/agent
-      PI_SYNC_REPO_DIR: /home/node/.pi-sync/setup
       NUXT_HOST: 0.0.0.0
       NUXT_PORT: "3000"
       NO_PROXY: localhost,127.0.0.1,llama-swap
@@ -37,33 +34,6 @@ services:
       - type: bind
         source: ${ORCA_WORKTREE_ROOT:?ORCA_WORKTREE_ROOT must be set}
         target: ${ORCA_WORKTREE_ROOT:?ORCA_WORKTREE_ROOT must be set}
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${HOME}/.pi
-        target: /home/node/.pi
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${HOME}/.agents
-        target: /home/node/.agents
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${HOME}/.pi-sync/setup
-        target: /home/node/.pi-sync/setup
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${GH_CONFIG_DIR:?GH_CONFIG_DIR must be set}
-        target: /home/node/.config/gh
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${HOME}/.gitconfig
-        target: /home/node/.gitconfig
-        read_only: true
         bind:
           create_host_path: false
       - type: bind

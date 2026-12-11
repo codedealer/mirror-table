@@ -10,10 +10,6 @@ case "${ORCA_STATE_DIR}" in
     ;;
 esac
 
-[[ -d "$HOME/.pi" ]] || fail "missing required host state directory: $HOME/.pi"
-[[ -d "$HOME/.agents" ]] || fail "missing required host state directory: $HOME/.agents"
-[[ -d "$GH_CONFIG_DIR" ]] || fail "missing GitHub CLI config directory: $GH_CONFIG_DIR"
-[[ -f "$HOME/.gitconfig" ]] || fail "missing Git config: $HOME/.gitconfig"
 [[ -f "${ORCA_CLIENT_PRIVATE_KEY}" ]] || fail "missing Orca client identity: ${ORCA_CLIENT_PRIVATE_KEY}"
 [[ -f "${ORCA_CLIENT_PRIVATE_KEY}.pub" ]] || fail "missing public client identity: ${ORCA_CLIENT_PRIVATE_KEY}.pub"
 [[ -d "$PROJECT_ROOT/.git" || -f "$PROJECT_ROOT/.git" ]] || fail "project checkout not found: $PROJECT_ROOT"
