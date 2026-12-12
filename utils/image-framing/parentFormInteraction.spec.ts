@@ -315,7 +315,7 @@ describe('real editable-thumbnail parent interactions', () => {
     pendingFileLoads.set('review-crop:lazy', pendingMetadata.promise);
     mocks.uploadCropMedia.mockImplementationOnce(async (_image: File, _folder: string, crop: CropProperties) => {
       files.set('review-crop', {
-        ...imageFile('review-crop', 512, 512),
+        ...imageFile('review-crop', 240, 240),
         md5Checksum: 'b'.repeat(32),
         properties: { mtc: '1' },
         cropProvenance: { status: 'usable', properties: crop },

@@ -39,7 +39,7 @@ function cropFile(provenance: CropProvenance = { status: 'usable', properties: {
     id: 'crop',
     name: 'crop.png',
     properties: { mtc: '1' },
-    imageMediaMetadata: { width: 512, height: 512 },
+    imageMediaMetadata: { width: 240, height: 240 },
     cropProvenance: provenance,
   };
 }

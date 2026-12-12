@@ -47,11 +47,11 @@ export function outputSize(width: number, height: number, frame: Frame, ratio: n
   return availableWidth >= target.width && availableHeight >= target.height ? target : null;
 }
 
-/** Integer output dimensions with a longest side of 512 pixels. */
+/** Integer output dimensions with a longest side of 240 pixels. */
 export function targetSize(ratio: number) {
-  if (!Number.isFinite(ratio) || ratio <= 0 || ratio < 1 / 512 || ratio > 512)
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio < 1 / 240 || ratio > 240)
     throw new Error('Unsupported frame ratio.');
   return ratio >= 1
-    ? { width: 512, height: Math.max(1, Math.round(512 / ratio)) }
-    : { width: Math.max(1, Math.round(512 * ratio)), height: 512 };
+    ? { width: 240, height: Math.max(1, Math.round(240 / ratio)) }
+    : { width: Math.max(1, Math.round(240 * ratio)), height: 240 };
 }

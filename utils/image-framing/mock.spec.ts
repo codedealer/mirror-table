@@ -15,20 +15,20 @@ describe('local image framing', () => {
 
   it('requires the full target resolution and limits zoom for both ratios', () => {
     for (const ratio of [1, 2]) {
-      const targetHeight = 512 / ratio;
-      expect(maxZoom(511, 512, ratio)).toBeNull();
-      expect(maxZoom(512, targetHeight, ratio)).toBe(1);
-      expect(outputSize(512, targetHeight, makeFrame(512, targetHeight, ratio, 1, 0.5, 0.5), ratio)).toEqual({ width: 512, height: targetHeight });
+      const target = targetSize(ratio);
+      expect(maxZoom(target.width - 1, target.height, ratio)).toBeNull();
+      expect(maxZoom(target.width, target.height, ratio)).toBe(1);
+      expect(outputSize(target.width, target.height, makeFrame(target.width, target.height, ratio, 1, 0.5, 0.5), ratio)).toEqual(target);
       const limit = maxZoom(1231, 947, ratio)!;
       const frame = makeFrame(1231, 947, ratio, limit, 0.5, 0.5);
-      expect(outputSize(1231, 947, frame, ratio)).toEqual({ width: 512, height: targetHeight });
-      expect(outputSize(511, 512, makeFrame(511, 512, ratio, 1, 0.5, 0.5), ratio)).toBeNull();
+      expect(outputSize(1231, 947, frame, ratio)).toEqual(target);
+      expect(outputSize(target.width - 1, target.height, makeFrame(target.width - 1, target.height, ratio, 1, 0.5, 0.5), ratio)).toBeNull();
     }
     expect(maxZoom(9000, 9000, 1)).toBe(8);
   });
 
   it('supports portrait and wider fixed output ratios without upscaling', () => {
-    for (const [ratio, target] of [[0.5, { width: 256, height: 512 }], [4, { width: 512, height: 128 }]] as const) {
+    for (const [ratio, target] of [[0.5, { width: 120, height: 240 }], [4, { width: 240, height: 60 }]] as const) {
       expect(targetSize(ratio)).toEqual(target);
       expect(maxZoom(target.width - 1, target.height, ratio)).toBeNull();
       const limit = maxZoom(target.width * 2, target.height * 2, ratio)!;
