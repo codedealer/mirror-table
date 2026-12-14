@@ -199,12 +199,13 @@ const renameMacroPrompt = (macro: DiceRollerMacro) => {
     void renameMacro(macro.id, label);
 };
 
-const physicalKeyMap: Record<string, string> = Object.fromEntries(
-  Array.from({ length: 26 }, (_, index) => {
+const physicalKeyMap: Record<string, { unshifted: string; shifted: string }> = Object.fromEntries([
+  ...Array.from({ length: 26 }, (_, index) => {
     const letter = String.fromCharCode(65 + index);
-    return [`Key${letter}`, letter.toLowerCase()];
+    return [`Key${letter}`, { unshifted: letter.toLowerCase(), shifted: letter }];
   }),
-);
+  ['Backquote', { unshifted: '`', shifted: '~' }],
+]);
 
 let pendingPhysicalKey: { code: string; shiftKey: boolean } | undefined;
 
@@ -232,7 +233,7 @@ const remapBeforeInput = (event: InputEvent) => {
 
   event.preventDefault();
 
-  const mapped = physicalKey.shiftKey ? replacement.toUpperCase() : replacement;
+  const mapped = replacement[physicalKey.shiftKey ? 'shifted' : 'unshifted'];
   input.setRangeText(
     mapped,
     input.selectionStart ?? input.value.length,
