@@ -105,6 +105,7 @@ export const useSceneStore = defineStore('scene', () => {
     try {
       // If position is provided, place asset at that position (centered on the coordinates)
       // Otherwise, use the default fitToStage behavior
+      const isBackground = options?.selectionGroup === SelectionGroups.BACKGROUND;
       const positioningFunction = position
         ? (container: WithIdPlaceholders<ElementContainerConfig>) => {
             // Calculate visual size accounting for scale
@@ -116,7 +117,9 @@ export const useSceneStore = defineStore('scene', () => {
               y: position.y - visualHeight / 2,
             };
           }
-        : stageStore.fitToStage;
+        : (container: WithIdPlaceholders<ElementContainerConfig>) => isBackground
+            ? stageStore.fitToStage(container, { labelPadding: 0 })
+            : stageStore.fitToStage(container);
 
       const sceneElement = SceneElementCanvasObjectAssetFactory(
         ID_PLACEHOLDER,
@@ -124,6 +127,11 @@ export const useSceneStore = defineStore('scene', () => {
         tableStore.table.owner,
         positioningFunction,
       );
+
+      if (isBackground) {
+        sceneElement.asset.title = '';
+        sceneElement.asset.showTitle = false;
+      }
 
       sceneElement.enabled = options?.enabled ?? false;
       sceneElement.selectionGroup = options?.selectionGroup ?? SelectionGroups.HIDDEN;

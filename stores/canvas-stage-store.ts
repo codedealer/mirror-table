@@ -64,7 +64,10 @@ export const useCanvasStageStore = defineStore('canvas-stage', () => {
   const zoomOut = () => setZoom(zoom.value - CANVAS_ZOOM_STEP);
   const resetZoom = () => setZoom(1);
 
-  const fitToStage = <T extends ElementContainerConfig>(container: WithIdPlaceholders<T> | T): T => {
+  const fitToStage = <T extends ElementContainerConfig>(
+    container: WithIdPlaceholders<T> | T,
+    options: { labelPadding?: number } = {},
+  ): T => {
     if (
       !stageConfig.value
       || !stageConfig.value.width
@@ -77,7 +80,7 @@ export const useCanvasStageStore = defineStore('canvas-stage', () => {
       return container as T;
     }
 
-    const labelPadding = 100;
+    const labelPadding = options.labelPadding ?? 100;
 
     const realStageWidth = stageConfig.value.width - fieldPadding.value * 2;
     const realStageHeight = stageConfig.value.height - fieldPadding.value * 2;

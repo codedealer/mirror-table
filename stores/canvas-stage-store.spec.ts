@@ -93,6 +93,19 @@ describe('canvas stage zoom', () => {
     expect(fitAtDoubleZoom).toEqual(fitAtHalfZoom);
   });
 
+  it('can fit an asset without reserving space for a label', async () => {
+    const { useCanvasStageStore } = await import('~/stores/canvas-stage-store');
+    const store = useCanvasStageStore();
+    store.applyConfig({ width: 2000, height: 2000 });
+    const container = { id: 'test', name: 'element-container' as const, rotation: 0, width: 1000, height: 1000, scaleX: 1, scaleY: 1, x: 0, y: 0 };
+
+    const withLabelSpace = store.fitToStage(container);
+    const withoutLabelSpace = store.fitToStage(container, { labelPadding: 0 });
+
+    expect(withLabelSpace.scaleY).toBeCloseTo(1000 / 1100);
+    expect(withoutLabelSpace.scaleY).toBe(1);
+  });
+
   it('does not produce a fit for a stage smaller than its padding', async () => {
     const { useCanvasStageStore } = await import('~/stores/canvas-stage-store');
     const store = useCanvasStageStore();
