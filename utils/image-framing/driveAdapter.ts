@@ -66,7 +66,7 @@ export const createDriveCropSessionAdapter = (getDestinationFolderId: string | (
     const media = await driveFiles.downloadMedia(original, DataRetrievalStrategies.LAZY);
     if (!media || media.md5Checksum !== original.md5Checksum)
       throw new Error('The downloaded Original metadata does not match the current Drive checksum.');
-    const blob = convertToBlob(media);
+    const blob = await convertToBlob(media);
     if (blob.size > MAX_IMAGE_SIZE)
       throw new Error('Image exceeds the 20 MB limit.');
     return { source: { original, blob }, frame };

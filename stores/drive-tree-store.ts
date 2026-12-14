@@ -504,7 +504,7 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
             }
 
             const fileName = file.name.toLowerCase().endsWith('.md') ? file.name : `${file.name}.md`;
-            const markdownBlob = convertToBlob(media);
+            const markdownBlob = await convertToBlob(media);
             const markdownFile = new File([markdownBlob], fileName, { type: DriveMimeTypes.MARKDOWN });
 
             await driveFileStore.createFile(markdownFile, parentNode.id, appProperties);

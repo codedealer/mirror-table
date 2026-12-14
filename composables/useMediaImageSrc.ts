@@ -20,7 +20,12 @@ export const useMediaImageSrc = (
     md5Checksum.value = undefined;
   };
 
-  watch(media, (mediaObject) => {
+  watch(media, async (mediaObject, _oldValue, onCleanup) => {
+    let isCurrent = true;
+    onCleanup(() => {
+      isCurrent = false;
+    });
+
     if (!mediaObject) {
       resetSrc();
       return;
@@ -32,12 +37,19 @@ export const useMediaImageSrc = (
     }
 
     try {
-      const blob = convertToBlob(mediaObject);
+      const blob = await convertToBlob(mediaObject);
+      if (!isCurrent) {
+        return;
+      }
 
+      resetSrc();
       src.value = URL.createObjectURL(blob);
       md5Checksum.value = mediaObject.md5Checksum;
       error.value = undefined;
     } catch (e) {
+      if (!isCurrent) {
+        return;
+      }
       console.error(e);
       error.value = e;
     }

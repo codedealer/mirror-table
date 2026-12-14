@@ -186,13 +186,40 @@ export const downloadMedia = async (
   return response;
 };
 
-export const convertToBlob = (obj: RawMediaObject) => {
+const yieldToMain = async () => {
+  const browserScheduler = (globalThis as typeof globalThis & {
+    scheduler?: { yield?: () => Promise<void> };
+  }).scheduler;
+
+  if (browserScheduler?.yield) {
+    await browserScheduler.yield();
+  } else {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+  }
+};
+
+export const convertToBlob = async (obj: RawMediaObject): Promise<Blob> => {
   if (!obj.mimeType && !obj.googleContentType) {
     throw new Error('Mime type is cannot be determined');
   }
-  return new Blob([
-    new Uint8Array(obj.data.length).map((_, i) => obj.data.charCodeAt(i)),
-  ], {
+
+  const chunkSize = 1024 * 1024;
+  const chunks: ArrayBuffer[] = [];
+  for (let offset = 0; offset < obj.data.length; offset += chunkSize) {
+    const end = Math.min(offset + chunkSize, obj.data.length);
+    const chunk = new Uint8Array(end - offset);
+
+    for (let i = offset; i < end; i++) {
+      chunk[i - offset] = obj.data.charCodeAt(i);
+    }
+
+    chunks.push(chunk.buffer as ArrayBuffer);
+    if (end < obj.data.length) {
+      await yieldToMain();
+    }
+  }
+
+  return new Blob(chunks, {
     type: obj.mimeType ?? obj.googleContentType,
   });
 };
