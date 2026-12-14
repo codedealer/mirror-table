@@ -29,7 +29,7 @@ const { onNodeTransformEnd, onKonvaEvent } = useCanvasTransformEvents();
 const { onContextMenu } = useCanvasRightClick();
 
 const onPointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
-  if (e.target === canvasStageStore.stage && document.activeElement instanceof HTMLElement) {
+  if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
   }
 
