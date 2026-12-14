@@ -171,9 +171,14 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
       selectedRoot = visibleRootNode.value;
       selectedRoot.loading = true;
 
-      await driveWorkspaceSentinel();
+      const workspaceFolderId = await driveWorkspaceSentinel();
       if (!isCurrent()) {
         return false;
+      }
+      if (!newVisibleRootNode && workspaceFolderId) {
+        // The sentinel may have just provisioned the workspace, while the profile
+        // snapshot that updates canonicalRootId is still in flight.
+        selectedRoot.id = workspaceFolderId;
       }
 
       success = await loadChildren(selectedRoot, {

@@ -1,6 +1,29 @@
 <script setup lang="ts">
 import { signIn } from '@/composables/useFirebaseAuth';
 
+const userStore = useUserStore();
+const handleSignIn = async () => {
+  const signedInUser = await signIn();
+  if (!signedInUser) {
+    return;
+  }
+
+  // Popup completion can precede Firebase's auth-state notification. Wait for
+  // the store to observe this exact session before entering a protected route.
+  if (userStore.user?.uid !== signedInUser.uid) {
+    await new Promise<void>((resolve) => {
+      let stop = () => {};
+      stop = watch(() => userStore.user?.uid, (uid) => {
+        if (uid === signedInUser.uid) {
+          stop();
+          resolve();
+        }
+      });
+    });
+  }
+
+  await navigateTo('/dashboard');
+};
 useServerSeoMeta({
   title: 'Mirror Table - Virtual Tabletop Display',
   ogTitle: 'Mirror Table - Virtual Tabletop Display',
@@ -41,7 +64,7 @@ definePageMeta({
           border-color="primary"
           icon="login"
           size="large"
-          @click="signIn"
+          @click="handleSignIn"
         >
           Sign In
         </VaButton>

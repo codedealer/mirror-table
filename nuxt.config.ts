@@ -58,7 +58,6 @@ export default defineNuxtConfig({
       projectId: process.env.FB_PROJECT_ID,
       parentFolder: 'Mirror Table',
       rootFolder: 'root',
-      searchFolder: '.search',
       debugEnabled: process.env.LOG_ENABLED?.toLowerCase() === 'true',
       debugNamespace: process.env.LOG_NAMESPACE ?? 'app:*',
     },

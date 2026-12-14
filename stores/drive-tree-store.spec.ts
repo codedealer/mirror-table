@@ -61,7 +61,7 @@ let driveReady: any;
 let treeStore: any;
 let notificationStore: { error: ReturnType<typeof vi.fn> };
 
-async function installStore(initialProfile = profile('workspace-a'), initialFiles: any[] = []) {
+async function installStore(initialProfile = profile('workspace-a'), initialFiles: any[] = [], sentinelResult?: string) {
   vi.resetModules();
   boundary.files.clear();
   initialFiles.forEach(file => boundary.files.set(file.id, file));
@@ -69,7 +69,7 @@ async function installStore(initialProfile = profile('workspace-a'), initialFile
   boundary.listFilesInFolder.mockReset();
   boundary.updateProfileSettings.mockReset().mockResolvedValue(undefined);
   boundary.error.mockReset();
-  boundary.sentinel.mockReset().mockResolvedValue(undefined);
+  boundary.sentinel.mockReset().mockResolvedValue(sentinelResult);
   user = ref({ uid: 'user-a' });
   activeProfile = ref(initialProfile);
   driveReady = ref(true);
@@ -292,5 +292,14 @@ describe('drive tree visible-root persistence', () => {
     expect(boundary.listFilesInFolder).toHaveBeenCalledWith('workspace-a');
     expect(boundary.error).not.toHaveBeenCalled();
     expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+  });
+  it('uses the newly created workspace ID before the profile snapshot arrives', async () => {
+    await installStore(profile(''), [], 'workspace-created');
+    boundary.listFilesInFolder.mockResolvedValue([]);
+
+    await settle();
+
+    expect(treeStore.visibleRootNode.id).toBe('workspace-created');
+    expect(boundary.listFilesInFolder).toHaveBeenCalledWith('workspace-created');
   });
 });

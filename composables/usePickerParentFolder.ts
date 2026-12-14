@@ -29,25 +29,7 @@ const checkWorkspaceFolder = async (parentId: string) => {
     throw err;
   }
 
-  // the following code is not needed for now: search folder can only
-  // contain shortcuts and keeping track of them can be cumbersome
-  // if files can be arbitrarily changed/deleted outside the app
-
-  // if there is a non-root parent folder, there must be a .search child folder
-  /* const searchError = new Error('Invalid search folder') as DriveInvalidSearchFolderError;
-  searchError.code = 'drive_invalid_search_folder';
-  if (!searchId || !(await folderExists(searchId))) {
-    throw searchError;
-  } */
-
   checkedWorkspaceFolder = true;
-};
-
-const createSearchFolder = async (parentId: string) => {
-  const config = useRuntimeConfig();
-  const searchFolderId = await createFolder(config.public.searchFolder, parentId);
-
-  return searchFolderId;
 };
 
 const createWorkspaceFolder = async (name: string) => {
@@ -56,16 +38,12 @@ const createWorkspaceFolder = async (name: string) => {
   // share folder with anyone with link
   await shareFolder(workspaceId);
 
-  // create .search folder
-  const searchId = await createSearchFolder(workspaceId);
-
-  return { workspace: workspaceId, search: searchId };
+  return workspaceId;
 };
 
 export const usePickerParentFolder = () => {
   return {
     checkWorkspaceFolder,
     createWorkspaceFolder,
-    createSearchFolder,
   };
 };

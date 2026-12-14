@@ -104,14 +104,6 @@ export const isDriveInvalidPermissionsError = (err: unknown): err is DriveInvali
   return isObject(err) && 'code' in err && err.code === 'drive_invalid_permissions';
 };
 
-export interface DriveInvalidSearchFolderError extends Error {
-  code: 'drive_invalid_search_folder';
-}
-
-export const isDriveInvalidSearchFolderError = (err: unknown): err is DriveInvalidSearchFolderError => {
-  return isObject(err) && 'code' in err && err.code === 'drive_invalid_search_folder';
-};
-
 export interface GapiErrorResponseResult {
   error: {
     code: number;

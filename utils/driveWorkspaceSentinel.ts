@@ -1,8 +1,8 @@
-import { isDriveInvalidParentFolderError, isDriveInvalidSearchFolderError } from '~/models/types';
+import { isDriveInvalidParentFolderError } from '~/models/types';
 
 /**
  * Check that the workspace folder is set and valid before committing
- * any operations to Google Drive.
+ * any operations to Google Drive. Returns the current or newly created root ID.
  */
 const driveWorkspaceSentinel = async () => {
   const userStore = useUserStore();
@@ -19,53 +19,34 @@ const driveWorkspaceSentinel = async () => {
   const {
     checkWorkspaceFolder,
     createWorkspaceFolder,
-    createSearchFolder,
   } = usePickerParentFolder();
 
-  // check workspace folder
+  let workspaceFolderId = userStore.profile.settings.driveFolderId;
+
   try {
-    const settings = userStore.profile.settings;
-    await checkWorkspaceFolder(settings.driveFolderId);
+    await checkWorkspaceFolder(workspaceFolderId);
   } catch (e) {
-    if (
-      !isDriveInvalidParentFolderError(e)
-      && !isDriveInvalidSearchFolderError(e)
-    ) {
+    if (!isDriveInvalidParentFolderError(e)) {
       throw e;
     }
 
-    let workspaceFolderId = '';
-    let searchFolderId = '';
-
-    if (isDriveInvalidParentFolderError(e)) {
-      // show prompt to create workspace folder
-      try {
-        const newFolderName = await driveStore.promptToCreateParentFolder() as string;
-
-        // create folder
-        const workspaceSettings = await createWorkspaceFolder(newFolderName);
-        workspaceFolderId = workspaceSettings.workspace;
-        searchFolderId = workspaceSettings.search;
-      } catch (e) {
-        if (typeof e === 'string') {
-          // chose the root folder
-          // in this case search folder is not needed
-          workspaceFolderId = e;
-        } else {
-          throw e;
-        }
+    // show prompt to create workspace folder
+    try {
+      const newFolderName = await driveStore.promptToCreateParentFolder() as string;
+      workspaceFolderId = await createWorkspaceFolder(newFolderName);
+    } catch (e) {
+      if (typeof e === 'string') {
+        // chose the root folder
+        workspaceFolderId = e;
+      } else {
+        throw e;
       }
-    } else {
-      // the workspace folder is valid, but the search folder is not
-      workspaceFolderId = userStore.profile.settings.driveFolderId;
-      searchFolderId = await createSearchFolder(workspaceFolderId);
     }
 
-    await userStore.updateProfileSettings({
-      driveFolderId: workspaceFolderId,
-      searchFolderId,
-    });
+    await userStore.updateProfileSettings({ driveFolderId: workspaceFolderId });
   }
+
+  return workspaceFolderId;
 };
 
 export default driveWorkspaceSentinel;
