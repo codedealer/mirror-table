@@ -2,6 +2,7 @@
 import type { DriveFile } from '~/models/types';
 import { onKeyStroke, useDebounceFn } from '@vueuse/core';
 import { stripFileExtension } from '~/utils';
+import { registerDriveSearchActionShortcuts } from '~/utils/drive-search-action-shortcuts';
 
 const driveStore = useDriveStore();
 const driveSearchStore = useDriveSearchStore();
@@ -10,6 +11,7 @@ const driveFileStore = useDriveFileStore();
 const { searchModalState: state, searchModalMode: mode, recentSelected } = storeToRefs(driveSearchStore);
 
 const search = ref('');
+const activeFile = ref<DriveFile>();
 const selectedFile = ref<DriveFile>();
 const loading = ref(false);
 
@@ -27,6 +29,27 @@ const getFileContextActions = (file: DriveFile) => {
 
   return [];
 };
+
+const dispatchAction = (file: DriveFile, action: ReturnType<typeof getFileContextActions>[number]) => {
+  if (action.disabled) {
+    return;
+  }
+  driveSearchStore.addRecentSelected(file);
+  return action.action();
+};
+
+const getDispatchedActions = (file: DriveFile) => getFileContextActions(file).map(action => ({
+  ...action,
+  action: () => dispatchAction(file, action),
+}));
+let removeActionShortcutListener = () => {};
+onMounted(() => {
+  removeActionShortcutListener = registerDriveSearchActionShortcuts(window, {
+    isOpen: () => state.value,
+    getActiveActions: () => activeFile.value ? getDispatchedActions(activeFile.value) : undefined,
+  });
+});
+onBeforeUnmount(() => removeActionShortcutListener());
 
 const result = ref<DriveFile[]>([]);
 const selectorOptions = computed(() => {
@@ -74,6 +97,7 @@ const searchFn = useDebounceFn(async (value: string) => {
 const reset = () => {
   search.value = '';
   selectedFile.value = undefined;
+  activeFile.value = undefined;
   result.value = [];
 };
 
@@ -188,6 +212,7 @@ onKeyStroke(true, (e) => {
         <ItemSelector
           v-model="search"
           v-model:selected="selectedFile"
+          v-model:active="activeFile"
           :options="selectorOptions"
           :loading="loading"
           :placeholder="modalTitle"
@@ -211,7 +236,9 @@ onKeyStroke(true, (e) => {
 
             <va-list-item-section icon class="selector-actions">
               <ContextPanel
-                :actions="getFileContextActions(option)"
+                :actions="getDispatchedActions(option)"
+                shortcut-hints
+                :active="activeFile?.id === option.id"
               />
             </va-list-item-section>
           </template>

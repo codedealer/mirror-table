@@ -9,6 +9,8 @@ const props = withDefaults(defineProps<{
   size?: 'small' | 'medium' | 'large';
   preset?: string;
   dropdownOnly?: boolean;
+  shortcutHints?: boolean;
+  active?: boolean;
 }>(), {
   icon: 'more_vert',
   openedIcon: 'more_vert',
@@ -36,19 +38,31 @@ const pinnedActions = computed(() => {
     v-show="actions.length"
     class="context-panel flex gap-05"
   >
-    <va-button
-      v-for="action in pinnedActions"
+    <div
+      v-for="(action, index) in pinnedActions"
       :key="action.id"
-      :disabled="action.disabled"
-      :color="action.icon?.color ?? 'primary-dark'"
-      :icon="action.icon?.name"
-      :preset="preset"
-      :size="size"
-      :class="action.alwaysVisible ? '' : 'context-panel__action--hiding'"
-      :title="action.label"
-      @click.stop="action.action"
-    />
-
+      class="context-panel__pinned-action"
+    >
+      <va-button
+        :disabled="action.disabled"
+        :color="action.icon?.color ?? 'primary-dark'"
+        :icon="action.icon?.name"
+        :preset="preset"
+        :size="size"
+        :class="action.alwaysVisible ? '' : 'context-panel__action--hiding'"
+        :title="`${action.label}${shortcutHints && index < 9 ? ` (Alt+${index + 1})` : ''}`"
+        :aria-label="`${action.label}${shortcutHints && index < 9 ? `, Alt+${index + 1}` : ''}`"
+        @click.stop="action.action"
+      />
+      <span
+        v-if="shortcutHints && index < 9"
+        class="context-panel__shortcut"
+        :class="{ 'context-panel__shortcut--inactive': !active }"
+        aria-hidden="true"
+      >
+        Alt+{{ index + 1 }}
+      </span>
+    </div>
     <va-button-dropdown
       v-model="dropdownModel"
       :icon="icon"
@@ -87,5 +101,25 @@ const pinnedActions = computed(() => {
 </template>
 
 <style scoped lang="scss">
+.context-panel__pinned-action {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
 
+.context-panel__shortcut {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  block-size: 0.75rem;
+  color: var(--va-text-primary);
+  font-size: 0.65rem;
+  line-height: 0.75rem;
+  white-space: nowrap;
+}
+
+.context-panel__shortcut--inactive {
+  visibility: hidden;
+}
 </style>

@@ -21,7 +21,7 @@ const showNoResults = computed(() => {
   return props.options.length === 0 && !props.loading && inputModel.value.length > 0;
 });
 
-const active = ref<T>();
+const active = defineModel<T>('active', { required: false });
 
 watchEffect(() => {
   if (props.options.length === 0) {
