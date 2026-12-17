@@ -188,6 +188,9 @@
 }
 
 .title-screen__content__image {
+  .va-image {
+    height: 100%;
+  }
   img,
   .drive-thumbnail {
     @container (min-width: 1px) {
