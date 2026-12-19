@@ -970,50 +970,54 @@ describe('diceRoller evaluation rundown', () => {
 });
 
 describe('diceRoller saved-macro popup actions', () => {
-  it('uses a compact accessible save action and keeps popup open through save, rename, delete, save and unsave', async () => {
+  it('keeps saved macros open through save, rename and delete', async () => {
     const view = await mountRoller();
-    await openHistory(view);
+    await view.get('button[aria-label="Saved macros"]').trigger('click');
+    expect(view.text()).toContain('No saved macros yet');
+    expect(view.text()).not.toContain('Recent rolls');
 
     const saveCurrent = view.get('[aria-label="Save current expression"]');
-    expect(saveCurrent.element.tagName).toBe('BUTTON');
-    expect(saveCurrent.attributes('data-icon')).toBe('bookmark_add');
-    expect(saveCurrent.attributes('title')).toBe('Save current expression');
-    expect(saveCurrent.text()).toBe('');
-
+    expect(saveCurrent.text()).toBe('Save current');
     await saveCurrent.trigger('click');
     await flushPromises();
-    expectHistoryOpen(view);
     expect(view.get('.dice-roller__macro-load').text()).toContain('1d6');
+    expect(view.get('[aria-label="Already saved"]').attributes('disabled')).toBeDefined();
 
     vi.spyOn(window, 'prompt').mockReturnValue('Renamed macro');
     await view.get('[aria-label="Rename macro"]').trigger('click');
     await flushPromises();
-    expectHistoryOpen(view);
     expect(view.get('.dice-roller__macro-load').text()).toContain('Renamed macro');
 
     await view.get('[aria-label="Delete macro"]').trigger('click');
     await flushPromises();
-    expectHistoryOpen(view);
     expect(view.text()).toContain('No saved macros yet');
+  });
+
+  it('keeps history separate while bookmarking and unbookmarking a roll', async () => {
+    const view = await mountRoller();
+    await openHistory(view);
+    expect(view.text()).not.toContain('Saved macros');
 
     await view.get('[aria-label="Save expression"]').trigger('click');
     await flushPromises();
     expectHistoryOpen(view);
-    expect(view.get('.dice-roller__macro-load').text()).toContain('1d4');
+    expect(view.text()).not.toContain('Saved macros');
 
     await view.get('[aria-label="Remove saved expression"]').trigger('click');
     await flushPromises();
     expectHistoryOpen(view);
-    expect(view.text()).toContain('No saved macros yet');
+    expect(view.find('[aria-label="Save expression"]').exists()).toBe(true);
   });
 
-  it('closes after selecting a saved macro or recent roll', async () => {
+  it('allows loading a macro with empty input and closes each menu on selection', async () => {
     const view = await mountRoller([{ id: 'macro-1', expression: '2d6', profileId: 'none', createdAt: 1 }]);
-    await openHistory(view);
+    await view.get('[aria-label="Dice expression"]').setValue('');
+    await view.get('button[aria-label="Saved macros"]').trigger('click');
+    expect(view.get('[aria-label="Save current expression"]').attributes('disabled')).toBeDefined();
 
     await view.get('.dice-roller__macro-load').trigger('click');
     await flushPromises();
-    expect(view.find('.dice-roller__history-menu').attributes('data-open')).toBe('false');
+    expect(view.find('.dice-roller__macros-menu').attributes('data-open')).toBe('false');
     expect((view.get('[aria-label="Dice expression"]').element as HTMLInputElement).value).toBe('2d6');
 
     await openHistory(view);

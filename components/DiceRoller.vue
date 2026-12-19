@@ -60,6 +60,7 @@ if (userStore) {
 
 const inputRef = ref<{ $el?: HTMLElement } | null>(null);
 const historyOpen = ref(false);
+const macrosOpen = ref(false);
 const syntaxHelpOpen = ref(false);
 const expressionHasSyntaxError = computed(() => {
   if (!expression.value.trim())
@@ -130,8 +131,6 @@ const profileMenuOptions = computed(() => diceProfileOptions.map(option => ({
   rightIcon: profileId.value === option.id ? 'check' : undefined,
 })));
 
-// Keep the menu reachable before the first roll so new users can discover saving.
-const historyAvailable = computed(() => true);
 const saveValidationError = computed(() => validateMacro(expression.value, profileId.value));
 const saveDisabled = computed(() => Boolean(saveValidationError.value) || macros.value.length >= MAX_SAVED_DICE_MACROS || macroSaving.value);
 const saveHint = computed(() => {
@@ -163,7 +162,7 @@ const selectMacro = async (id: string) => {
   profileId.value = macro.profileId;
   result.value = undefined;
   error.value = undefined;
-  historyOpen.value = false;
+  macrosOpen.value = false;
   await selectExpression();
 };
 
@@ -172,12 +171,6 @@ const isSavedExpression = (candidate: string, candidateProfileId: DiceProfileId)
 const currentMacro = computed(() => macros.value.find(macro => canonicalDiceExpression(macro.expression) === canonicalDiceExpression(expression.value) && macro.profileId === profileId.value));
 const saveCurrentMacro = () => {
   void saveMacro(expression.value, profileId.value);
-};
-const toggleCurrentMacro = () => {
-  if (currentMacro.value)
-    void removeMacro(currentMacro.value.id);
-  else
-    void saveMacro(expression.value, profileId.value);
 };
 const saveHistoryMacro = (index: number) => {
   const entry = history.value[index];
@@ -557,30 +550,10 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 
       <VaDropdown v-model="historyOpen" class="dice-roller__history-menu" placement="bottom-start">
         <template #anchor>
-          <VaButton class="dice-roller__history-button" preset="plain" color="tertiary" icon="history" aria-label="Roll history" :disabled="!historyAvailable" />
+          <VaButton class="dice-roller__history-button" preset="plain" color="tertiary" icon="history" aria-label="Roll history" :aria-expanded="historyOpen" />
         </template>
         <VaDropdownContent class="dice-roller__history-content">
           <va-scroll-container vertical class="dice-roller__history-scroll">
-            <section class="dice-roller__section" aria-label="Saved macros">
-              <div class="dice-roller__section-header">
-                <span class="dice-roller__section-title">Saved macros <span class="dice-roller__section-count">{{ macros.length }}/{{ MAX_SAVED_DICE_MACROS }}</span></span>
-                <VaButton size="small" preset="plain" icon="bookmark_add" :disabled="saveDisabled" :title="saveHint" aria-label="Save current expression" @click.stop="saveCurrentMacro" />
-              </div>
-              <span v-if="saveValidationError && expression.trim()" class="dice-roller__save-hint" role="status">{{ saveValidationError }}</span>
-              <span v-if="macros.length === 0" class="dice-roller__empty">No saved macros yet</span>
-              <div v-else class="dice-roller__macro-list">
-                <div v-for="macro in macros" :key="macro.id" class="dice-roller__macro-row">
-                  <button type="button" class="dice-roller__macro-load" @click="selectMacro(macro.id)">
-                    <span>{{ macro.label || macro.expression }}</span>
-                    <code v-if="macro.label">{{ macro.expression }}</code>
-                    <small v-if="macro.profileId !== 'none'">{{ diceProfileOptions.find(option => option.id === macro.profileId)?.label }}</small>
-                  </button>
-                  <VaButton preset="plain" icon="edit" aria-label="Rename macro" @click.stop="renameMacroPrompt(macro)" />
-                  <VaButton preset="plain" icon="delete" aria-label="Delete macro" @click.stop="deleteMacro(macro.id)" />
-                </div>
-              </div>
-            </section>
-            <VaDivider class="dice-roller__divider" />
             <section class="dice-roller__section" aria-label="Recent rolls">
               <span class="dice-roller__section-header">
                 <span class="dice-roller__section-title">Recent rolls</span>
@@ -599,16 +572,36 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
         </VaDropdownContent>
       </VaDropdown>
 
-      <VaButton
-        class="dice-roller__save-button"
-        preset="plain"
-        color="tertiary"
-        :icon="currentMacro ? 'bookmark' : 'bookmark_border'"
-        :aria-label="currentMacro ? 'Remove saved expression' : 'Save expression'"
-        :disabled="!currentMacro && saveDisabled"
-        :title="currentMacro ? 'Remove saved expression' : saveHint"
-        @click="toggleCurrentMacro"
-      />
+      <VaDropdown v-model="macrosOpen" class="dice-roller__macros-menu" placement="bottom-start" :close-on-content-click="false">
+        <template #anchor>
+          <VaButton class="dice-roller__macros-button" preset="plain" color="tertiary" icon="bookmarks" aria-label="Saved macros" :aria-expanded="macrosOpen" />
+        </template>
+        <VaDropdownContent class="dice-roller__history-content">
+          <va-scroll-container vertical class="dice-roller__history-scroll">
+            <section class="dice-roller__section" aria-label="Saved macros">
+              <div class="dice-roller__section-header">
+                <span class="dice-roller__section-title">Saved macros <span class="dice-roller__section-count">{{ macros.length }}/{{ MAX_SAVED_DICE_MACROS }}</span></span>
+                <VaButton size="small" preset="outlined" :disabled="!!currentMacro || saveDisabled" :aria-label="currentMacro ? 'Already saved' : 'Save current expression'" @click.stop="saveCurrentMacro">
+                  {{ currentMacro ? 'Saved' : 'Save current' }}
+                </VaButton>
+              </div>
+              <span v-if="!currentMacro && saveDisabled && !macroSaving" class="dice-roller__save-hint" role="status">{{ saveHint }}</span>
+              <span v-if="macros.length === 0" class="dice-roller__empty">No saved macros yet</span>
+              <div v-else class="dice-roller__macro-list">
+                <div v-for="macro in macros" :key="macro.id" class="dice-roller__macro-row">
+                  <button type="button" class="dice-roller__macro-load" @click="selectMacro(macro.id)">
+                    <span>{{ macro.label || macro.expression }}</span>
+                    <code v-if="macro.label">{{ macro.expression }}</code>
+                    <small v-if="macro.profileId !== 'none'">{{ diceProfileOptions.find(option => option.id === macro.profileId)?.label }}</small>
+                  </button>
+                  <VaButton preset="plain" icon="edit" aria-label="Rename macro" @click.stop="renameMacroPrompt(macro)" />
+                  <VaButton preset="plain" icon="delete" aria-label="Delete macro" @click.stop="deleteMacro(macro.id)" />
+                </div>
+              </div>
+            </section>
+          </va-scroll-container>
+        </VaDropdownContent>
+      </VaDropdown>
 
       <VaButton
         class="dice-roller__help-button"
@@ -888,7 +881,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 }
 
 .dice-roller__profile-button,
-.dice-roller__save-button,
+.dice-roller__macros-button,
 .dice-roller__history-button,
 .dice-roller__help-button {
   width: 2.25rem;
@@ -900,6 +893,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
   flex-shrink: 0;
 }
 
+.dice-roller__macros-menu,
 .dice-roller__history-menu {
   flex-shrink: 0;
 }
@@ -1002,10 +996,6 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
   text-align: center;
   opacity: 0.7;
   font-size: 0.8rem;
-}
-
-.dice-roller__divider {
-  margin-block: 0.15rem;
 }
 
 .dice-roller__syntax-scroll {
