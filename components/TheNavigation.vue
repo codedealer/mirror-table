@@ -18,12 +18,13 @@ const showDevLab = computed(() => import.meta.dev && route.path === '/dashboard'
     <template #right>
       <va-navbar-item v-if="showDevLab">
         <va-button
+          aria-label="Prototype Lab"
           icon="science"
           preset="plain"
           color="primary"
           @click="navigateTo('/dev')"
         >
-          Prototype Lab
+          <span class="lab-label">Prototype Lab</span>
         </va-button>
       </va-navbar-item>
 
@@ -59,6 +60,17 @@ const showDevLab = computed(() => import.meta.dev && route.path === '/dashboard'
 </template>
 
 <style lang="scss">
+@media (max-width: 32rem) {
+  .lab-label {
+    display: none;
+  }
+  .va-navbar__right .va-navbar__item:not(:last-child) {
+    margin-inline-end: 0.75rem;
+  }
+  .va-navbar__right .va-button {
+    white-space: nowrap;
+  }
+}
 .va-navbar__item {
   align-items: center;
   display: flex;
