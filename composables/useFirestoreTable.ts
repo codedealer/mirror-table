@@ -116,6 +116,16 @@ export const useFirestoreTable = () => {
     await batch.commit();
   };
 
+  const recordLaunch = async (tableId: string) => {
+    const { user } = useUserStore();
+    if (!user)
+      return;
+
+    await updateDoc(doc($db, 'users', user.uid, 'tables', tableId), {
+      lastAccess: serverTimestamp(),
+    });
+  };
+
   const updateSessionPresence = async (
     tableId: string,
     partialSession: WithFieldValue<TableSession>,
@@ -148,6 +158,7 @@ export const useFirestoreTable = () => {
 
   return {
     create,
+    recordLaunch,
     updateSessionPresence,
     update,
     remove,

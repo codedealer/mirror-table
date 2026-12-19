@@ -1,12 +1,30 @@
 <script setup lang="ts">
 import type { TableCard } from '~/models/types';
 
-defineProps<{ table: TableCard }>();
+const props = defineProps<{ table: TableCard }>();
+const { recordLaunch } = useFirestoreTable();
+
+// Creation seeds both timestamps in one batch so new cards sort first.
+const lastLaunch = computed(() => {
+  const { lastAccess, createdAt } = props.table;
+  return lastAccess && !lastAccess.isEqual(createdAt) ? lastAccess : null;
+});
+
+function launch() {
+  recordLaunch(props.table.id).catch(error => console.warn('Could not record table launch', error));
+}
+
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 </script>
 
 <template>
-  <NuxtLink class="table-link" :to="`/g/${table.slug}`" :aria-label="`Launch ${table.title}`">
+  <NuxtLink
+    class="table-link"
+    :to="`/g/${table.slug}`"
+    :aria-label="`Launch ${table.title}`"
+    @click="launch"
+    @auxclick.middle="launch"
+  >
     <VaCard tag="article" class="table-card">
       <DriveThumbnail
         v-if="table.thumbnail"
@@ -22,7 +40,8 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
         <VaIcon name="arrow_forward" color="secondary" />
       </h2>
       <div class="details">
-        <span v-if="table.lastAccess">Last launch: {{ dateFormat.format(table.lastAccess.toDate()) }}</span>
+        <span v-if="lastLaunch">Last launch: {{ dateFormat.format(lastLaunch.toDate()) }}</span>
+        <span v-else-if="table.createdAt">Created: {{ dateFormat.format(table.createdAt.toDate()) }}</span>
         <span v-else>Not launched yet</span>
         <span class="visibility">
           <VaIcon :name="table.type === 'public' ? 'public' : 'lock'" size="14px" />
