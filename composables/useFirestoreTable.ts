@@ -151,9 +151,18 @@ export const useFirestoreTable = () => {
     await updateDoc(tableRef, updateData);
   };
 
-  const remove = (): never => {
-    // TODO: move this to api call on the server to delete entire collections of scenes.
-    throw new Error('Not implemented');
+  const remove = async (tableId: string) => {
+    const token = await useUserStore().user?.getIdToken();
+    if (!token)
+      throw new Error('User is not authenticated');
+
+    await $fetch(`/api/tables/${encodeURIComponent(tableId)}`, {
+      method: 'DELETE',
+      headers: {
+        'x-requested-with': 'XMLHttpRequest',
+        'x-id-token': token,
+      },
+    });
   };
 
   return {
