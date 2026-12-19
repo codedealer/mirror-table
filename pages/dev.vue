@@ -20,6 +20,11 @@ const prototypes = [
     label: 'Nimble group',
     description: 'Exercise the Nimble group widget with local mock actors.',
   },
+  {
+    id: 'complex-asset-widget-links',
+    label: 'Asset widget links',
+    description: 'Review linked-widget summaries and target-scoped placement actions.',
+  },
 ] as const;
 
 type PrototypeId = typeof prototypes[number]['id'];
@@ -87,7 +92,7 @@ const localDiceMacroAdapter = {
       </VaSidebarItem>
     </template>
 
-    <div class="prototype-view">
+    <div class="prototype-view" :class="{ 'prototype-view--wide': activePrototype === 'complex-asset-widget-links' }">
       <VaCard>
         <VaCardTitle>{{ prototypes.find(prototype => prototype.id === activePrototype)?.label }}</VaCardTitle>
         <VaCardContent>
@@ -131,6 +136,15 @@ const localDiceMacroAdapter = {
           <DevNimbleGroupLab />
         </VaCardContent>
       </VaCard>
+      <VaCard
+        v-else-if="activePrototype === 'complex-asset-widget-links'"
+        class="prototype-view__content"
+      >
+        <VaCardTitle>Complex asset widget links</VaCardTitle>
+        <VaCardContent>
+          <DevComplexAssetWidgetLinksLab />
+        </VaCardContent>
+      </VaCard>
     </div>
   </NuxtLayout>
 </template>
@@ -138,6 +152,10 @@ const localDiceMacroAdapter = {
 <style scoped lang="scss">
 .prototype-view {
   max-width: 60rem;
+}
+
+.prototype-view--wide {
+  max-width: none;
 }
 
 .prototype-view__content {
