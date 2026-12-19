@@ -99,7 +99,9 @@ pnpm run preview
 
 ## Vercel notes
 
-Vercel uses Node.js 26 for functions (`nuxt.config.ts`). Select Node.js 26 for the project build as well. The install command in `vercel.json` enables Corepack to use the repo's pinned pnpm version.
+Vercel builds and runs functions on Node.js 26. The install command in `vercel.json` enables Corepack to use the repo's pinned pnpm version.
+
+Run `pnpm check:vercel` on Node.js 26 before upgrading Firebase Admin. It builds the Vercel preset locally and imports the function with `require(esm)` disabled. Admin 14.7.0 passed a normal build but failed on startup in Vercel (`jwks-rsa` required ESM-only `jose`). Stay on Admin 13 until the function works on Vercel.
 
 Use a preview deployment to check the build and function startup. Google sign-in requires an authorized domain, so verify authenticated UI changes with `pnpm run preview` on localhost. `/dev` is available only through `pnpm run dev`.
 
