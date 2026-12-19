@@ -7,6 +7,7 @@ import type {
 import WindowContainerMarkdownForm from '~/components/WindowContainerMarkdownForm.vue';
 import WindowContainerMarkdownMeta from '~/components/WindowContainerMarkdownMeta.vue';
 import { useDriveMedia } from '~/composables/useDriveMedia';
+import { AssetPropertiesKinds, TableModes } from '~/models/types';
 
 const props = defineProps<{
   window: ModalWindow;
@@ -28,6 +29,8 @@ const { actions } = useWindowContextActions(
 );
 
 const windowStore = useWindowStore();
+const tableStore = useTableStore();
+const userStore = useUserStore();
 
 watchEffect(() => {
   if (mediaError.value) {
@@ -106,6 +109,11 @@ const toggleEdit = () => {
         <WindowContainerMarkdownContent
           :window="window"
           :media="media"
+        />
+        <AssetWidgetLinks
+          v-if="tableStore.mode === TableModes.OWN && userStore.user && !isTrashed && file?.appProperties.kind === AssetPropertiesKinds.COMPLEX"
+          :key="`${userStore.user.uid}:${file.id}`"
+          :asset-id="file.id"
         />
       </va-scroll-container>
 

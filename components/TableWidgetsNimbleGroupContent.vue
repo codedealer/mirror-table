@@ -170,6 +170,7 @@ const updatePlayerWounds = (actor: WidgetNimbleGroupActorPlayer) => {
                 <va-button class="nimble-row__condition-submit" preset="plain" size="small" icon="check" aria-label="Add condition" title="Add condition" @click="addCondition(actor.id)" />
               </template>
             </va-popover>
+            <slot name="actor-actions" :actor="actor" />
             <va-button preset="plain" icon="edit" :aria-label="`Edit ${actor.name}`" title="Edit actor" @click="emit('editActor', actor.id)" />
             <va-button preset="plain" size="small" :icon="actor.enabled ? 'visibility' : 'visibility_off'" :aria-label="`Toggle ${actor.name}`" :title="actor.enabled ? `Hide ${actor.name}` : `Show ${actor.name}`" @click="emit('toggleActor', actor.id)" />
             <va-button preset="plain" size="small" :icon="isActorContentCollapsed(actor.id) ? 'unfold_more' : 'unfold_less'" :aria-label="isActorContentCollapsed(actor.id) ? `Expand content for ${actor.name}` : `Collapse content for ${actor.name}`" :title="isActorContentCollapsed(actor.id) ? 'Expand content' : 'Collapse content'" @click="toggleActorContent(actor.id)" />

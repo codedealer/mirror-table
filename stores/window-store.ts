@@ -108,7 +108,20 @@ export const useWindowStore = defineStore('window', () => {
     }
   };
 
+  const openWidgetEditor = (fileId: string, actorId?: string) => {
+    const window = WindowFactory(fileId, 'Edit widget', {
+      type: 'widget',
+      editing: true,
+      data: actorId ? { actorId } : undefined,
+    });
+    const existing = windows.value.find(item => item.id === fileId);
+    if (existing && actorId)
+      existing.content.data = window.content.data;
+    toggleOrAdd(window, true);
+  };
+
   return {
+    openWidgetEditor,
     windows,
     maxWindows,
     maxRecentlyOpenedWindows,

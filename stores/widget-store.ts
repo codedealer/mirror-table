@@ -1,4 +1,4 @@
-import type { NestedPartial, Widget, WidgetNimbleGroup, WidgetNimbleGroupActor } from '~/models/types';
+import type { NestedPartial, Widget, WidgetCandelaPlayer, WidgetMarkdown, WidgetNimbleGroup, WidgetNimbleGroupActor } from '~/models/types';
 import { useFirestore } from '@vueuse/firebase/useFirestore';
 import { collection, deleteDoc, doc, getDoc, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore';
 import { normalizeNimbleActorRanks, normalizeNimbleConditions } from '~/models/NimbleGroup';
@@ -65,6 +65,14 @@ export const useWidgetStore = defineStore('widget', () => {
 
     return map;
   });
+
+  // Linked widgets need not be pinned to the current table. Subscribe in the row's scope.
+  const observeOwnedWidget = (id: string) => {
+    const source = computed(() => canEdit.value && widgetsRef.value
+      ? doc(widgetsRef.value, id).withConverter(firestoreDataConverter<WidgetMarkdown | WidgetCandelaPlayer | WidgetNimbleGroup>())
+      : undefined);
+    return useFirestore(source);
+  };
 
   const getWidget = async <T extends Widget>(id: string) => {
     if (!userStore.user) {
@@ -238,6 +246,7 @@ export const useWidgetStore = defineStore('widget', () => {
   return {
     widgets,
     widgetMap,
+    observeOwnedWidget,
     getWidget,
     createWidget,
     createWidgetWithId,

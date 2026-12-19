@@ -79,18 +79,7 @@ const edit = async () => {
     return;
   }
 
-  // open a window for the given file id
-  const window = WindowFactory(
-    props.widget.fileId,
-    'Edit widget',
-    {
-      type: 'widget',
-      editing: true,
-    },
-  );
-
-  const windowStore = useWindowStore();
-  windowStore.toggleOrAdd(window, true);
+  useWindowStore().openWidgetEditor(props.widget.fileId);
 };
 const remove = () => {
   tableStore.removeWidgetFromPanel(props.panel, props.widget.id);
@@ -125,6 +114,11 @@ const remove = () => {
           preset="plain"
           color="primary"
           @click="edit"
+        />
+        <WidgetLinkPlacement
+          v-if="!isTrashed && (widget.template === 'markdown' || widget.template === 'candela-player')"
+          :kind="widget.template"
+          :widget-id="widget.id"
         />
         <slot />
         <va-button

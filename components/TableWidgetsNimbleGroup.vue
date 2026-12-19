@@ -41,11 +41,7 @@ const addNpcHitPoint = (actorId: string) => {
 const editActor = (actorId: string) => {
   if (!isOwner.value || !props.widget.fileId)
     return;
-  const window = WindowFactory(props.widget.fileId, 'Edit widget', { type: 'widget', editing: true, data: { actorId } });
-  const existingWindow = windowStore.windows.find(item => item.id === window.id);
-  if (existingWindow)
-    existingWindow.content.data = window.content.data;
-  windowStore.toggleOrAdd(window, true);
+  windowStore.openWidgetEditor(props.widget.fileId, actorId);
 };
 
 const removeActor = (actorId: string) => {
@@ -77,6 +73,9 @@ const toggleActor = (actorId: string) => {
     @update-hit-points="updateHitPoints"
     @update-player-wounds="updatePlayerWounds"
   >
+    <template #actor-actions="{ actor }">
+      <WidgetLinkPlacement kind="nimble-actor" :widget-id="widget.id" :actor-id="actor.id" />
+    </template>
     <template #controls="{ widgetContentCollapsed, toggleWidgetContent }">
       <TableWidgetsControls :panel="panel" :widget="widget">
         <va-button

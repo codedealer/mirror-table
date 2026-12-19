@@ -1,0 +1,196 @@
+// @vitest-environment jsdom
+import type { Ref } from 'vue';
+import type { WidgetLink, WidgetTarget } from '~/models/WidgetLink';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { computed, defineComponent, h, nextTick, onScopeDispose, reactive, ref, shallowRef, toRef, watchEffect } from 'vue';
+import { WidgetNimbleGroupActorPlayerFactory } from '~/models/NimbleGroup';
+import { AssetPropertiesKinds, DataRetrievalStrategies, isDriveAsset, ModalWindowStatus, TableModes } from '~/models/types';
+import { WindowFactory } from '~/models/Window';
+import { useWindowStore } from '~/stores/window-store';
+import AssetWidgetLinkRow from './AssetWidgetLinkRow.vue';
+import AssetWidgetLinks from './AssetWidgetLinks.vue';
+import TableWidgetsCandelaPlayer from './TableWidgetsCandelaPlayer.vue';
+import TableWidgetsControls from './TableWidgetsControls.vue';
+import TableWidgetsMarkdownWidget from './TableWidgetsMarkdownWidget.vue';
+import TableWidgetsNimbleGroup from './TableWidgetsNimbleGroup.vue';
+import TableWidgetsNimbleGroupContent from './TableWidgetsNimbleGroupContent.vue';
+import WidgetLinkPlacement from './WidgetLinkPlacement.vue';
+import WindowContainerMarkdown from './WindowContainerMarkdown.vue';
+
+vi.mock('~/composables/useDriveMedia', () => ({ useDriveMedia: () => ({ media: ref(), error: ref() }) }));
+vi.mock('./WindowContainerMarkdownForm.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('./WindowContainerMarkdownMeta.vue', () => ({ default: { template: '<div />' } }));
+
+const container = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) });
+const global = {
+  components: {
+    AssetWidgetLinks,
+    AssetWidgetLinkRow,
+    TableWidgetsControls,
+    TableWidgetsNimbleGroupContent,
+    WidgetLinkPlacement,
+    VaButton: { template: '<button><slot /></button>' },
+    VaCard: container,
+    VaCardContent: container,
+    VaCardBlock: container,
+    VaScrollContainer: container,
+    DriveThumbnail: { props: ['file'], template: '<img :src="file?.id">' },
+  },
+  stubs: {
+    VaSpacer: true,
+    VaIcon: true,
+    VaBadge: true,
+    VaPopover: true,
+    VaInput: true,
+    ContextPanel: true,
+    WindowTrashedBanner: true,
+    WindowContainerMarkdownContent: true,
+    TableWidgetsNimbleGroupAvatar: true,
+    MarkdownRenderer: true,
+  },
+};
+const base = { owner: 'owner', rank: 0, enabled: true, privateContent: 'SECRET', content: 'BODY' };
+const avatar = { id: 'portrait', nativeHeight: 40, nativeWidth: 40, scaleX: 1, scaleY: 1 };
+const markdown = { ...base, id: 'md', fileId: 'drive-md', template: 'markdown' as const, avatar };
+const candela = { ...base, id: 'ca', fileId: 'drive-ca', template: 'candela-player' as const, player: { name: 'Ilia', role: 'Slink', speciality: 'Criminal', marks: { body: 0, mind: 0, bleed: 0 }, scars: 0, avatar } };
+const group = { ...base, id: 'ng', fileId: 'drive-ng', template: 'nimble-group' as const, actors: ['Jade', 'Reed'].map((name, i) => ({ ...WidgetNimbleGroupActorPlayerFactory(name, i), name, enabled: true, role: 'Ranger', privateContent: 'SECRET', avatar })) };
+const widgets = [markdown, candela, group];
+const targets: WidgetTarget[] = [
+  { kind: 'markdown', widgetId: 'md' },
+  { kind: 'candela-player', widgetId: 'ca' },
+  { kind: 'nimble-actor', widgetId: 'ng', actorId: 'Reed' },
+];
+const links = ref<WidgetLink[]>([]);
+const table = reactive({ mode: 'own' });
+const addAsset = vi.fn();
+const search = vi.fn();
+const asset = (id: string) => ({ id, name: id, appProperties: { type: 'asset', kind: 'complex', preview: avatar as typeof avatar | null }, capabilities: { canDownload: true } });
+const files = reactive<Record<string, ReturnType<typeof asset>>>({});
+const ledger = {
+  byAsset: (id: () => string) => ({ data: computed(() => links.value.filter(l => l.assetId === id())), error: ref() }),
+  byTarget: (target: () => WidgetTarget) => ({ data: computed(() => links.value.find(l => l.kind === target().kind && l.widgetId === target().widgetId && l.actorId === target().actorId)), error: ref() }),
+  create: async (link: WidgetLink) => links.value.push(link),
+  remove: async (link: WidgetLink) => { links.value = links.value.filter(l => l !== link); },
+};
+const windowView = () => mount(WindowContainerMarkdown, { global, props: { window: WindowFactory('asset', 'Asset', { type: 'markdown', editing: false }) } });
+const place = '[title="Add to Scene"]';
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  table.mode = TableModes.OWN;
+  links.value = [];
+  files.asset = asset('asset');
+  vi.clearAllMocks();
+  const getWidget = (id: string) => widgets.find(w => w.id === id) ?? null;
+  const globals = {
+    computed,
+    toRef,
+    watchEffect,
+    onScopeDispose,
+    ref,
+    shallowRef,
+    DataRetrievalStrategies,
+    TableModes,
+    isDriveAsset,
+    AssetPropertiesKinds,
+    ModalWindowStatus,
+    WindowFactory,
+    useWindowStore,
+    useWidgetLinkStore: () => ledger,
+    useTableStore: () => table,
+    useSceneStore: () => ({ addAsset }),
+    useUserStore: () => ({ user: { uid: 'owner' } }),
+    useDriveTreeStore: () => ({}),
+    useDriveSearchStore: () => ({ promptToSearch: search }),
+    useWindowContextActions: () => ({ actions: [] }),
+    useWidgetStore: () => ({ getWidget, observeOwnedWidget: (id: string) => computed(() => getWidget(id)) }),
+    useDriveFile: (id: Ref<string>) => ({ file: computed(() => id.value === 'drive-md' ? { name: 'Field notes.md' } : files[id.value]) }),
+    usePreviewImage: (preview: Ref<unknown>) => ({ file: preview, isLoading: ref(false), error: ref() }),
+  };
+  for (const [key, value] of Object.entries(globals)) vi.stubGlobal(key, value);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('owner widget links', () => {
+  it('selects all templates, shows metadata only, focuses existing editors and unlinks just one association', async () => {
+    const view = windowView();
+    for (const widget of widgets) {
+      search.mockResolvedValueOnce({ id: widget.fileId, appProperties: { type: 'widget', template: widget.template, firestoreId: widget.id } });
+      await view.get('[aria-label="Link widget or actor"]').trigger('click');
+      await flushPromises();
+    }
+    await view.get('[aria-label="Choose an actor"]').findAll('button')[1].trigger('click');
+    await flushPromises();
+    expect(links.value).toEqual(targets.map(target => ({ ...target, assetId: 'asset' })));
+    expect(view.text()).toContain('Field notes.md');
+    expect(view.text()).toContain('IliaSlink · Criminal');
+    expect(view.text()).toContain('ReedRanger · player');
+    expect(view.text()).not.toMatch(/SECRET|BODY/);
+    expect(view.findAll('img[src="portrait"]')).toHaveLength(3);
+    const windows = useWindowStore();
+    windows.openWidgetEditor('drive-ng', 'Jade');
+    for (const name of ['Field notes.md', 'Ilia', 'Reed'])
+      await view.get(`[aria-label="Edit ${name}"]`).trigger('click');
+    expect(windows.windows.map(w => w.id)).toEqual(['drive-ng', 'drive-md', 'drive-ca']);
+    expect(windows.windows[0].content.data).toEqual({ actorId: 'Reed' });
+    await view.get('[aria-label="Unlink Reed"]').trigger('click');
+    await flushPromises();
+    expect(view.findAll('article')).toHaveLength(2);
+    expect(links.value.map(l => l.widgetId)).toEqual(['md', 'ca']);
+    expect(group.actors).toHaveLength(2);
+    view.unmount();
+  });
+
+  it('keeps missing targets removable and hides management outside owner complex assets', async () => {
+    links.value = [{ kind: 'nimble-actor', widgetId: 'ng', actorId: 'gone', assetId: 'asset' }, { kind: 'markdown', widgetId: 'missing', assetId: 'asset' }];
+    const view = windowView();
+    expect(view.findAll('[title="Edit widget"]')).toHaveLength(0);
+    expect(view.text()).toContain('Unavailable link');
+    await view.get('[aria-label="Unlink gone"]').trigger('click');
+    expect(links.value).toHaveLength(1);
+    files.asset.appProperties.kind = 'text';
+    await nextTick();
+    expect(view.find('section').exists()).toBe(false);
+    files.asset.appProperties.kind = 'complex';
+    table.mode = TableModes.VIEW;
+    await nextTick();
+    expect(view.find('section').exists()).toBe(false);
+    view.unmount();
+  });
+
+  it('places each linked asset through Send to Scene, only for the right widget or actor and only when eligible', async () => {
+    links.value = targets.map((target, i) => ({ ...target, assetId: `asset-${i}` }));
+    for (const item of links.value) files[item.assetId] = asset(item.assetId);
+    const views = [
+      mount(TableWidgetsMarkdownWidget, { global, props: { panel: 'left', widget: markdown } }),
+      mount(TableWidgetsCandelaPlayer, { global, props: { panel: 'left', widget: candela } }),
+      mount(TableWidgetsNimbleGroup, { global, props: { panel: 'left', widget: group } }),
+    ];
+    const rows = views[2].findAll('article');
+    expect(rows[0].find(place).exists()).toBe(false);
+    expect(rows[1].get(place).attributes('aria-label')).toContain('asset-2');
+    for (const [i, view] of views.entries()) {
+      expect(view.findAll(place)).toHaveLength(1);
+      await view.get(place).trigger('click');
+      expect(addAsset).toHaveBeenLastCalledWith(files[`asset-${i}`]);
+    }
+    files['asset-0'].appProperties.preview = null;
+    files['asset-1'].capabilities.canDownload = false;
+    links.value.pop();
+    await nextTick();
+    for (const view of views) expect(view.find(place).exists()).toBe(false);
+    files['asset-0'].appProperties.preview = avatar;
+    files['asset-1'].capabilities.canDownload = true;
+    links.value.push({ ...targets[2], assetId: 'asset-2' });
+    table.mode = TableModes.VIEW;
+    await nextTick();
+    for (const view of views) {
+      expect(view.find(place).exists()).toBe(false);
+      view.unmount();
+    }
+  });
+});
