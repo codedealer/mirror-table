@@ -1,42 +1,37 @@
 # Firestore
 
-[`firestore.rules`](../firestore.rules) is the source of truth for client access to the `(default)` database. [`firebase.json`](../firebase.json) currently configures **rules only**. The production composite indexes still need to be exported before a fresh project can reproduce all queries.
+[`firebase.json`](../firebase.json) points to the client access policy in [`firestore.rules`](../firestore.rules) and the index definitions in [`firestore.indexes.json`](../firestore.indexes.json) for the `(default)` database.
 
 ## Local verification
 
-Run from the repository root after `pnpm install`. Use the [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`) and JDK 21 for the emulator. No production login is needed for this check:
+Run from the repository root after `pnpm install`. Use the [Firebase CLI](https://firebase.google.com/docs/cli) (`pnpm dlx firebase-tools`) and JDK 21 for the emulator. No production login is needed for this check:
 
 ```sh
-firebase emulators:exec --only firestore --project demo-mirror-table 'node scripts/check-firestore.mjs'
+pnpm dlx firebase-tools emulators:exec --only firestore --project demo-mirror-table 'node scripts/check-firestore.mjs'
 ```
 
 The [smoke checks](../scripts/check-firestore.mjs) use a fresh local database and mock identities. They exercise table creation, owner edits, viewer queries and revocation, and widget linking. Add cases as policies change. The emulator does **not** enforce production composite index requirements.
 
-## Capture the production indexes (one-time setup)
+## Refresh the index manifest
 
-The reported baseline is **eight composite indexes** and **no single-field exemptions**. Do not substitute an empty index file. With an account allowed to list indexes, run the following read-only export. Use the Firebase project **ID**, not its display name or app ID.
+The initial export from `mirror-table` contained eight composite indexes and no single-field overrides. To compare the tracked manifest with a project's live configuration, use its project ID and an account allowed to list indexes. The export is read-only.
 
 ```sh
-firebase login
-firebase projects:list
-firebase firestore:indexes --project SOURCE_PROJECT_ID > firestore.indexes.export.json
-node -e 'const x = require("./firestore.indexes.export.json"); console.log(x.indexes.length, "composites", x.fieldOverrides?.length ?? 0, "field overrides")'
+pnpm dlx firebase-tools login --no-localhost
+pnpm dlx firebase-tools projects:list
+pnpm dlx firebase-tools firestore:indexes --project SOURCE_PROJECT_ID > firestore.indexes.export.json
+git diff --no-index firestore.indexes.json firestore.indexes.export.json
 ```
 
-Compare the export with **Firestore Database → Indexes** in the source project. Check collection groups, query scopes, field order, directions and array modes. Investigate discrepancies before proceeding. The temporary export is ignored by Git.
-
-1. Rename the reviewed export to `firestore.indexes.json` in the repository root.
-2. Add `"indexes": "firestore.indexes.json"` beside `"rules"` inside `firebase.json`'s `firestore` object.
-3. Commit both files together and update this document to mark the baseline captured. For later exports, review the diff before replacing the tracked file.
+The temporary export is ignored by Git. Review differences in collection groups, query scopes, field order, directions, array modes and overrides. If the remote changes are intentional, replace `firestore.indexes.json` with the reviewed export and commit it.
 
 ## Manual deployment
 
 Create a Firestore Native mode `(default)` database in the target Firebase project and configure Firebase Authentication for the app. Check the target project ID and review any console-only changes first: deploying rules replaces the remote ruleset. Run the emulator checks above, then deploy only the intended resource:
 
 ```sh
-firebase deploy --only firestore:rules --project TARGET_PROJECT_ID
-# Only after the index manifest is captured and configured:
-firebase deploy --only firestore:indexes --project TARGET_PROJECT_ID
+pnpm dlx firebase-tools deploy --only firestore:rules --project TARGET_PROJECT_ID
+pnpm dlx firebase-tools deploy --only firestore:indexes --project TARGET_PROJECT_ID
 ```
 
 Review any index deletion prompt; do not force deletion. Wait for indexes to finish building before testing table lookup, scene search and canvas queries in the new project. These commands do not copy documents, users, Drive files or credentials. To roll back rules, review the previous Git version and redeploy rules only.
