@@ -1,7 +1,9 @@
 {
-  // https://v3.nuxtjs.org/concepts/typescript
+  // https://nuxt.com/docs/4.x/guide/concepts/typescript
   "extends": "./.nuxt/tsconfig.json",
   "compilerOptions": {
+    // Preserve the pre-Nuxt 4 indexed access behavior during the migration.
+    "noUncheckedIndexedAccess": false,
     "types": ["node", "nuxt", "google.accounts", "google.picker", "gapi", "gapi.client.drive-v3"]
   }
 }

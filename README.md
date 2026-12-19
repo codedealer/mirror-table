@@ -12,7 +12,7 @@ Every element on canvas is represented by an asset that is stored on a host's Go
 
 This project was built from Vercel Nuxt template, but it is not necessary to deploy it on Vercel. The project can be deployed on any platform that supports Node.js.
 
-Make sure to install the dependencies (pnpm is the recommended package manager):
+Use Node.js 24.15+ (24.x) or Node.js 26 and the pnpm version pinned in `package.json`:
 
 ```bash
 pnpm install
@@ -99,17 +99,10 @@ pnpm run preview
 
 ## Vercel notes
 
-If you deploy to Vercel, the platform may default to older pnpm/Node versions based on project age. To ensure Vercel uses pnpm 10+ and Node 22 (as required by this repo):
+Vercel uses Node.js 26 for functions (`nuxt.config.ts`). Select Node.js 26 for the project build as well. The install command in `vercel.json` enables Corepack to use the repo's pinned pnpm version.
 
-- Make sure `package.json` contains the correct engines (for example: `"node": ">=22.20.0"` and `"packageManager": "pnpm@10.18.0"`).
-- Add an explicit install step to `vercel.json` so Corepack is enabled during the build:
+Use a preview deployment to check the build and function startup. Google sign-in requires an authorized domain, so verify authenticated UI changes with `pnpm run preview` on localhost. `/dev` is available only through `pnpm run dev`.
 
-```json
-"installCommand": "corepack enable pnpm && pnpm install"
-```
+## Vuestic
 
-- Additionally, if you see pnpm version errors in Vercel builds, set the environment variable `ENABLE_EXPERIMENTAL_COREPACK=1` in the Vercel dashboard to opt in to Corepack during builds.
-
-This ensures the build environment matches local development (Node 22 + pnpm 10).
-
-Checkout the [deployment documentation](https://v3.nuxtjs.org/guide/deploy/presets) for more information.
+Keep theme colors, component defaults and presets in `vuestic.config.ts`. `@vuestic/nuxt` loads it and registers components. `@vuestic/compiler` generates types on dev/build and puts Vuestic styles in cascade layers, so app styles can override them without depending on chunk order. Check UI changes against the production build as well as the dev server.

@@ -69,7 +69,6 @@ onBeforeUnmount(() => {
   border: 1px solid var(--va-primary);
   border-radius: 4px;
   background: var(--va-background-element);
-  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 24%);
 }
 
 .dice-roller-panel--dragging {
@@ -92,6 +91,5 @@ onBeforeUnmount(() => {
 
 .dice-roller-panel :deep(.dice-roller__row) {
   border-top: 0;
-  box-shadow: none;
 }
 </style>

@@ -10,7 +10,8 @@ const componentSource = readFileSync(componentPath, 'utf8');
 const { descriptor } = parse(componentSource, { filename: componentPath });
 const compiledComponentStyles = compileString(descriptor.styles[0]?.content ?? '', { syntax: 'scss' }).css;
 const componentStyleElement = document.createElement('style');
-componentStyleElement.textContent = compiledComponentStyles;
+// Use a non-default root size to check that the computed gaps scale with rem.
+componentStyleElement.textContent = `:root { font-size: 20px; }\n${compiledComponentStyles}`;
 
 beforeAll(() => document.head.append(componentStyleElement));
 afterEach(() => document.body.replaceChildren());
@@ -42,7 +43,7 @@ describe('nimble group popover layout', () => {
 
     expect(bodyStyle.display).toBe('flex');
     expect(bodyStyle.alignItems).toBe('center');
-    expect(bodyStyle.gap).toBe('0.35rem');
+    expect(bodyStyle.gap).toBe('7px');
     expect(getComputedStyle(controls[1]!).alignSelf).toBe('center');
     expect(getComputedStyle(controls[1]!).transform).toBe('translateY(9px)');
   });
@@ -56,7 +57,7 @@ describe('nimble group popover layout', () => {
 
     expect(bodyStyle.display).toBe('flex');
     expect(bodyStyle.alignItems).toBe('center');
-    expect(bodyStyle.gap).toBe('0.5rem');
+    expect(bodyStyle.gap).toBe('10px');
     expect(getComputedStyle(controls[0]!).flexGrow).toBe('1');
     expect(getComputedStyle(controls[1]!).alignSelf).toBe('center');
   });

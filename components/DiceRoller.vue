@@ -849,7 +849,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 
     <VaModal
       v-model="syntaxHelpOpen"
-      class="top-tier-modal"
+      :z-index="201"
       title="Dice syntax"
       size="large"
       close-button
@@ -885,7 +885,6 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
   padding: 0 0.25rem;
   border-top: 3px solid var(--va-primary);
   background: var(--va-background-element);
-  box-shadow: 0 0.35rem 1rem rgb(0 0 0 / 12%);
 }
 
 .dice-roller__profile-button,

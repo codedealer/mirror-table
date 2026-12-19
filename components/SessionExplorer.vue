@@ -107,7 +107,6 @@ const onPrivateSessionCreate = async () => {
   gap: 4px;
 }
 .session-explorer__empty {
-  --va-card-box-shadow: none;
   p {
     font-size: 14px;
   }

@@ -268,7 +268,7 @@ function fileFixture(id = 'widget-file') {
   } as unknown as DriveWidget;
 }
 function windowFixture() {
-  return { status: ModalWindowStatus.SYNCED, content: { data: null } } as ModalWindow;
+  return reactive({ status: ModalWindowStatus.SYNCED, content: { data: null } }) as ModalWindow;
 }
 function preview(id: string, width = 400, height = 300): PreviewProperties {
   return PreviewPropertiesFactory({ id, nativeWidth: width, nativeHeight: height });
@@ -427,6 +427,13 @@ describe.each([
   { form: 'Markdown', create: (widget: any) => ({ ...widget, content: 'body', privateContent: '', avatar: preview('saved-image') }) },
   { form: 'Candela', create: (widget: any) => ({ ...widget, content: '', privateContent: '', player: { name: 'Player', role: '', speciality: '', avatar: preview('saved-image'), marks: { body: 0, mind: 0, bleed: 0 }, scars: 0 } }) },
 ])('$form parent reset synchronization', ({ form, create }) => {
+  // Drive the dirty-state debounce without leaving real timers across form mounts.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it('clears staged selection for an empty reset and restores a non-empty committed reset', async () => {
     activeWidget = ref(create({ id: 'widget-id', owner: 'user-id', fileId: 'widget-file', enabled: false, template: form === 'Markdown' ? WidgetTemplates.MARKDOWN : WidgetTemplates.CANDELA_PLAYER, rank: 0 }));
     mocks.firestore.value = activeWidget;
@@ -483,7 +490,7 @@ describe.each([
     } else {
       await wrapper.get('[aria-label="Name"]').setValue('Updated player');
     }
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    await vi.advanceTimersByTimeAsync(1000);
     await flushPromises();
     expect(window.status).toBe(ModalWindowStatus.DIRTY);
 
@@ -518,7 +525,7 @@ describe.each([
     } else {
       await wrapper.get('[aria-label="Name"]').setValue('Updated player');
     }
-    await new Promise(resolve => setTimeout(resolve, 1100));
+    await vi.advanceTimersByTimeAsync(1000);
     await flushPromises();
     expect(window.status).toBe(ModalWindowStatus.DIRTY);
     await wrapper.get('form').trigger('submit');

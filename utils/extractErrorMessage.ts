@@ -1,4 +1,4 @@
-import { isObject } from '~/models/types';
+import { isGapiErrorResponseResult, isObject } from '~/shared/api';
 
 export const extractErrorMessage = (e: unknown) => {
   if (typeof e === 'string') {

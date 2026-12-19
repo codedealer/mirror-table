@@ -23,7 +23,6 @@
 
   .canvas-context-panel {
     --va-card-padding: 0.3125rem;
-    --va-card-box-shadow: none;
     position: absolute;
     top: calc(1px * var(--top, 0));
     left: calc(1px * var(--left, 0));
@@ -63,7 +62,6 @@
   border: 1px solid var(--va-background-border);
   border-radius: 4px;
   background: color-mix(in srgb, var(--va-background-primary) 92%, transparent);
-  box-shadow: var(--va-card-box-shadow);
 
   .va-button {
     min-width: 2rem;

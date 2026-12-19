@@ -3,6 +3,10 @@ import type { DBSchema } from 'idb';
 import type Konva from 'konva';
 import type { DefineComponent } from 'vue';
 import type { DiceRollerMacro } from '~/models/Dice';
+import { isObject } from '~/shared/api';
+
+export type { AccessTokenReturnType, GapiErrorResponseResult } from '~/shared/api';
+export { isGapiErrorResponseResult, isObject } from '~/shared/api';
 
 export type NestedPartial<T> = {
   [K in keyof T]?: T[K] extends object ? NestedPartial<T[K]> : T[K];
@@ -88,10 +92,6 @@ export interface DriveInvalidParentFolderError extends Error {
   code: 'drive_invalid_parent_folder';
 }
 
-export const isObject = (obj: unknown): obj is Record<string, unknown> => {
-  return !!obj && typeof obj === 'object';
-};
-
 export const isDriveInvalidParentFolderError = (err: unknown): err is DriveInvalidParentFolderError => {
   return isObject(err) && 'code' in err && err.code === 'drive_invalid_parent_folder';
 };
@@ -102,22 +102,6 @@ export interface DriveInvalidPermissionsError extends Error {
 
 export const isDriveInvalidPermissionsError = (err: unknown): err is DriveInvalidPermissionsError => {
   return isObject(err) && 'code' in err && err.code === 'drive_invalid_permissions';
-};
-
-export interface GapiErrorResponseResult {
-  error: {
-    code: number;
-    message: string;
-    errors: {
-      domain: string;
-      reason: string;
-      message: string;
-    };
-  };
-}
-
-export const isGapiErrorResponseResult = (obj: unknown): obj is GapiErrorResponseResult => {
-  return isObject(obj) && 'error' in obj && isObject(obj.error);
 };
 
 export const DriveMimeTypes = {
@@ -140,14 +124,6 @@ export interface Notification {
   type?: 'success' | 'info' | 'warning' | 'error';
   duration?: number;
   color?: string;
-}
-
-export interface AccessTokenReturnType {
-  accessToken?: string;
-  expiry?: number;
-  valid: boolean;
-  reason?: string;
-  needsConsent?: boolean;
 }
 
 export const fieldMask = 'id, trashed, name, ownedByMe, originalFilename, mimeType, shared, iconLink, imageMediaMetadata, createdTime, modifiedTime, fileExtension, properties, appProperties, md5Checksum, version, videoMediaMetadata, thumbnailLink, thumbnailVersion, size, quotaBytesUsed, parents, capabilities/canEdit, capabilities/canCopy, capabilities/canDelete, capabilities/canListChildren, capabilities/canAddChildren, capabilities/canShare, capabilities/canDownload' as const;

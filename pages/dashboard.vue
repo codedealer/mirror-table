@@ -1,5 +1,5 @@
 <script setup lang="ts">
-useServerSeoMeta({
+useSeoMeta({
   title: 'Dashboard',
 });
 </script>

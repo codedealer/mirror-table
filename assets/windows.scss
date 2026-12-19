@@ -108,7 +108,6 @@
   border: 1px solid var(--window-border-color);
   border-radius: var(--window-container-border-radius);
   background-color: var(--window-container-background);
-  box-shadow: 2px 2px 10px 0px #00000033;
 
   &.window-container--dragging {
     user-select: none;
@@ -128,7 +127,6 @@
 }
 
 .asset-modal {
-  box-shadow: 2px 2px 10px 0px #00000033;
   width: auto;
   height: auto;
   max-width: 100%;
