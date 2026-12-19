@@ -11,7 +11,7 @@ const asSceneElement = (layer: LayerItem<SceneElement | LayerGroup>) => layer as
   <div class="layers-container">
     <div class="layers-controls mb flex">
       <va-button-group
-        preset="primary"
+        preset="secondary"
       >
         <va-button
           v-for="(groupIcon, group) in SelectionGroupIcons"
@@ -27,7 +27,7 @@ const asSceneElement = (layer: LayerItem<SceneElement | LayerGroup>) => layer as
       <va-spacer />
 
       <va-button
-        preset="primary"
+        preset="secondary"
         :color="layersStore.hideHiddenElements ? 'primary' : 'primary-dark'"
         :class="layersStore.hideHiddenElements ? 'a-pulse' : ''"
         icon="disabled_visible"

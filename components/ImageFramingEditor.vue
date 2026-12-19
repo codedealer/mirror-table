@@ -326,10 +326,10 @@ async function apply() {
           Reset
         </VaButton>
         <span class="spacer" />
-        <VaButton preset="secondary" :disabled="busy" @click="requestClose">
+        <VaButton preset="plain" color="secondary-dark" :disabled="busy" @click="requestClose">
           Cancel edit
         </VaButton>
-        <VaButton :disabled="!size || busy" :loading="busy" @click="apply">
+        <VaButton preset="outlined" :disabled="!size || busy" :loading="busy" @click="apply">
           {{ busy ? 'Applying…' : 'Apply crop' }}
         </VaButton>
       </div>

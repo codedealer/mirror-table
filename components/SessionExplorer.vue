@@ -32,7 +32,8 @@ const onPrivateSessionCreate = async () => {
         <va-popover message="Can't invite others to a private table" placement="bottom">
           <div>
             <va-button
-              round
+              preset="plain"
+              aria-label="Invite to session"
               size="small"
               color="secondary"
               icon="person_add"
@@ -44,9 +45,9 @@ const onPrivateSessionCreate = async () => {
         <va-popover message="Add private session" placement="bottom">
           <div>
             <va-button
-              round
+              preset="plain"
               size="small"
-              color="primary-dark"
+              aria-label="Add private session"
               icon="add_to_queue"
               @click="onPrivateSessionCreate"
             />

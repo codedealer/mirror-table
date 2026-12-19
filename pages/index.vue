@@ -60,8 +60,7 @@ definePageMeta({
       </VaCardContent>
       <VaCardActions align="center">
         <VaButton
-          preset="secondary"
-          border-color="primary"
+          preset="outlined"
           icon="login"
           size="large"
           @click="handleSignIn"

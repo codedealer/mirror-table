@@ -14,7 +14,7 @@ In Owner mode, which is the target for the interface, screen real estate is extr
 
 Respect visual hierarchy.
 
-Don't use `primary` button on secondary elements (popups, multi-panels). For large buttons prefer `primary-dark` as it has better contrast. Where space is limited, prefer using naked icon buttons with auxiliary text as either a tooltip or a title. Icon buttons are allowed to have `primary` color, non-critical components should still use `primary-dark` or `secondary`.
+Follow [DESIGN.md](DESIGN.md#buttons) for buttons. Choose a Vuestic `preset`, not a fill color: `primary` (solid `primary-dark`), `secondary` (Sign Out), `outlined` (compact labels), or `plain` (naked, especially small icons). Never use bright `color="primary"` as a fill.
 
 #### Use language agnostic hotkey definitions
 

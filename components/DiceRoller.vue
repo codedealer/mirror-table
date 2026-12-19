@@ -546,7 +546,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
         <template #anchor>
           <VaButton
             class="dice-roller__profile-button"
-            preset="secondary"
+            preset="plain"
             :color="profileId === 'none' ? 'tertiary' : 'primary-dark'"
             icon="settings"
             :aria-label="`Dice profile: ${diceProfileOptions.find(option => option.id === profileId)?.label}`"
@@ -557,14 +557,14 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 
       <VaDropdown v-model="historyOpen" class="dice-roller__history-menu" placement="bottom-start">
         <template #anchor>
-          <VaButton class="dice-roller__history-button" preset="secondary" color="tertiary" icon="history" aria-label="Roll history" :disabled="!historyAvailable" />
+          <VaButton class="dice-roller__history-button" preset="plain" color="tertiary" icon="history" aria-label="Roll history" :disabled="!historyAvailable" />
         </template>
         <VaDropdownContent class="dice-roller__history-content">
           <va-scroll-container vertical class="dice-roller__history-scroll">
             <section class="dice-roller__section" aria-label="Saved macros">
               <div class="dice-roller__section-header">
                 <span class="dice-roller__section-title">Saved macros <span class="dice-roller__section-count">{{ macros.length }}/{{ MAX_SAVED_DICE_MACROS }}</span></span>
-                <VaButton size="small" preset="secondary" icon="bookmark_add" :disabled="saveDisabled" :title="saveHint" aria-label="Save current expression" @click.stop="saveCurrentMacro" />
+                <VaButton size="small" preset="plain" icon="bookmark_add" :disabled="saveDisabled" :title="saveHint" aria-label="Save current expression" @click.stop="saveCurrentMacro" />
               </div>
               <span v-if="saveValidationError && expression.trim()" class="dice-roller__save-hint" role="status">{{ saveValidationError }}</span>
               <span v-if="macros.length === 0" class="dice-roller__empty">No saved macros yet</span>
@@ -601,7 +601,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 
       <VaButton
         class="dice-roller__save-button"
-        preset="secondary"
+        preset="plain"
         color="tertiary"
         :icon="currentMacro ? 'bookmark' : 'bookmark_border'"
         :aria-label="currentMacro ? 'Remove saved expression' : 'Save expression'"
@@ -612,7 +612,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 
       <VaButton
         class="dice-roller__help-button"
-        preset="secondary"
+        preset="plain"
         color="tertiary"
         icon="help_outline"
         aria-label="Dice syntax help"
@@ -642,7 +642,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
             <VaButton
               class="dice-roller__result-button"
               :class="resultNaturalClass"
-              preset="primary"
+              preset="outlined"
               :loading="rolling"
               :aria-busy="rolling"
               :title="resultNaturalDescription || undefined"
@@ -1097,7 +1097,6 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
 }
 
 .dice-roller__total {
-  color: var(--va-primary);
   font-size: 1.65rem;
   font-weight: 700;
   line-height: 1;

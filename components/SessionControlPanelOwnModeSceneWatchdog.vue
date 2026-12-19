@@ -72,7 +72,7 @@ const goToScene = () => {
       </va-popover>
 
       <va-button-group
-        preset="primary"
+        preset="secondary"
       >
         <va-popover
           :hover-over-timeout="1000"

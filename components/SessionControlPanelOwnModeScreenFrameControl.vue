@@ -77,7 +77,6 @@ onKeyStroke(true, (e) => {
       >
         <va-button
           icon="crop_square"
-          color="primary"
           preset="primary"
           @click="toggleScreenFrames"
         />

@@ -199,7 +199,6 @@ const uploadImage = async () => {
         <va-button
           icon="cloud_upload"
           preset="primary"
-          color="primary"
           class="drive-thumbnail__upload-button"
           size="large"
           title="Upload image"

@@ -186,7 +186,7 @@ onKeyStroke(true, (e) => {
       <va-card-content>
         <div class="mb">
           <va-button-group
-            preset="primary"
+            preset="secondary"
             size="small"
           >
             <va-button

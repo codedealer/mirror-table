@@ -279,10 +279,10 @@ const save = async () => {
       </div>
     </va-scroll-container>
     <div class="vertical-form__actions nimble-actor-editor__actions">
-      <va-button preset="plain" type="button" :disabled="closeBlocked" @click="cancel">
+      <va-button preset="plain" color="secondary-dark" type="button" :disabled="closeBlocked" @click="cancel">
         Cancel
       </va-button>
-      <va-button type="submit" :loading="saveInProgress" :disabled="!name.trim() || canEdit === false || !avatarReady || thumbnailPending">
+      <va-button preset="outlined" type="submit" :loading="saveInProgress" :disabled="!name.trim() || canEdit === false || !avatarReady || thumbnailPending">
         {{ actorId ? 'Update entry' : 'Add entry' }}
       </va-button>
     </div>

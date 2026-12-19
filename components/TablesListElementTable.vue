@@ -94,7 +94,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
         </h1>
         <p>This permanently deletes all scenes, elements and categories for everyone. Drive files and widgets are kept.</p>
         <div class="buttons">
-          <VaButton autofocus color="secondary" preset="plain" @click="dialog?.close()">
+          <VaButton autofocus color="secondary-dark" preset="plain" @click="dialog?.close()">
             Cancel
           </VaButton>
           <VaButton color="danger-dark" @click="deleteTable">

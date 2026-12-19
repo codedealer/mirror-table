@@ -66,7 +66,7 @@ const openPicker = async () => {
 
 <template>
   <div>
-    <va-button color="primary-dark" icon="add" @click="showModal = true">
+    <va-button preset="primary" icon="add" @click="showModal = true">
       Create table
     </va-button>
 
@@ -110,8 +110,7 @@ const openPicker = async () => {
               You can upload a custom image for your table. This image will be used in the table's card view. Keep the aspect ratio to 2:1 and width to no less than 300px for optimal experience.
             </p>
             <va-button
-              preset="primary"
-              color="secondary-dark"
+              preset="secondary"
               :disabled="!isAuthenticated || !googleStore.client"
               @click="openPicker"
             >

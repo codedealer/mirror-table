@@ -67,7 +67,7 @@ function chooseActor(actorId: string) {
       <strong>Linked widgets · {{ links.length }}</strong>
       <VaSpacer />
       <VaButton v-if="group" preset="plain" size="small" icon="close" aria-label="Cancel actor selection" title="Cancel" @click="group = undefined" />
-      <VaButton v-else preset="outlined" color="primary-dark" size="small" icon="add" aria-label="Link widget or actor" title="Link widget or actor" :disabled="busy || !!error" @click="run(chooseWidget)" />
+      <VaButton v-else preset="plain" size="small" icon="add" aria-label="Link widget or actor" title="Link widget or actor" :disabled="busy || !!error" @click="run(chooseWidget)" />
     </div>
     <div v-if="group" role="group" aria-label="Choose an actor">
       <VaButton

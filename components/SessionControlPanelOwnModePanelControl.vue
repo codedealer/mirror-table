@@ -30,7 +30,7 @@ const dynamicPanelStore = useDynamicPanelStore();
         </va-button-group>
       </div>
       <div class="flex gap-05">
-        <va-button-group preset="primary">
+        <va-button-group preset="secondary">
           <va-popover :hover-over-timeout="1000" message="Open left widget panel">
             <va-button
               color="secondary"

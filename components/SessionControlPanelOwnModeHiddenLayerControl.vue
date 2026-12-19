@@ -24,7 +24,7 @@ onUnmounted(() => {
         message="Toggle hidden elements (H)"
       >
         <va-button
-          preset="primary"
+          preset="secondary"
           :color="layersStore.hideHiddenElements ? 'primary' : 'primary-dark'"
           :class="layersStore.hideHiddenElements ? 'a-pulse' : ''"
           icon="disabled_visible"

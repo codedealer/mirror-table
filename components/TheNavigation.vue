@@ -48,8 +48,7 @@ const showDevLab = computed(() => import.meta.dev && route.path === '/dashboard'
       <va-navbar-item>
         <va-button
           icon="logout"
-          preset="primary"
-          color="secondary-dark"
+          preset="secondary"
           @click="signOut"
         >
           Sign Out
