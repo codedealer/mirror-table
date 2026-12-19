@@ -18,6 +18,8 @@ Make sure to install the dependencies (pnpm is the recommended package manager):
 pnpm install
 ```
 
+See [Firestore setup and maintenance](docs/firestore.md) for security rules, composite indexes, local verification and manual deployment.
+
 ## Development Server
 
 The pre-commit hook is installed automatically during `pnpm install` and runs `lint-staged` before each commit.

@@ -1,0 +1,158 @@
+rules_version = '2';
+
+// Unlisted paths and operations are denied by default. See docs/firestore.md.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSelf(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function tableAfter(tableId) {
+      return getAfter(/databases/$(database)/documents/tables/$(tableId)).data;
+    }
+
+    // No recursive user grant: nested collections have independent policies.
+    match /users/{uid} {
+      allow get, create, update: if isSelf(uid);
+
+      match /tables/{tableId} {
+        // Cards are private display data, never proof of table access.
+        function validCard(table) {
+          let card = request.resource.data;
+          return card.id == tableId && card.slug == table.slug
+            && uid in table.viewers
+            && ((table.owner == uid && card.role == 'owner')
+              || (table.owner != uid && (card.role == 'viewer'
+                || (card.role == 'editor' && uid in table.editors))));
+        }
+
+        allow read: if isSelf(uid);
+        allow create: if isSelf(uid) && validCard(tableAfter(tableId));
+        allow update: if isSelf(uid)
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.id == tableId
+          && request.resource.data.slug == resource.data.slug;
+        allow delete: if isSelf(uid) && resource.data.role in ['viewer', 'editor'];
+      }
+
+      match /widgets/{widgetId} {
+        function validWidget() {
+          return request.resource.data.owner == uid && request.resource.data.id == widgetId;
+        }
+
+        allow read, delete: if isSelf(uid);
+        allow create: if isSelf(uid) && validWidget();
+        allow update: if isSelf(uid) && validWidget()
+          && request.resource.data.template == resource.data.template;
+      }
+
+      match /asset_properties/{assetId} {
+        allow read, write: if isSelf(uid);
+      }
+
+      match /widgetLinks/{linkId} {
+        function validLinkId(value) {
+          return value is string && value.matches('^[A-Za-z0-9_-]{1,256}$');
+        }
+
+        function validTarget(link) {
+          return (link.kind in ['markdown', 'candela-player']
+                  && link.keys().hasOnly(['kind', 'widgetId', 'assetId'])
+                  && linkId == 'widget:' + link.widgetId)
+              || (link.kind == 'nimble-actor'
+                  && link.keys().hasOnly(['kind', 'widgetId', 'assetId', 'actorId'])
+                  && validLinkId(link.actorId)
+                  && linkId == 'actor:' + link.widgetId + ':' + link.actorId);
+        }
+
+        function ownedWidget(link) {
+          let widget = getAfter(/databases/$(database)/documents/users/$(uid)/widgets/$(link.widgetId)).data;
+          return widget.owner == uid && widget.id == link.widgetId
+              && widget.get('trashed', false) == false
+              && widget.template == (link.kind == 'nimble-actor' ? 'nimble-group' : link.kind);
+        }
+
+        allow read, delete: if isSelf(uid);
+        allow create: if isSelf(uid)
+          && validLinkId(request.resource.data.assetId)
+          && validLinkId(request.resource.data.widgetId)
+          && validTarget(request.resource.data)
+          && ownedWidget(request.resource.data);
+        // No update. Owners may unlink, including after widget removal.
+      }
+    }
+
+    match /tables/{tableId} {
+      function table() {
+        return get(/databases/$(database)/documents/tables/$(tableId)).data;
+      }
+
+      function assignedViewer(t, sceneId) {
+        let uid = request.auth.uid;
+        return uid in t.viewers && uid in t.session
+          && t.session[uid].enabled == true && t.session[uid].sceneId == sceneId;
+      }
+
+      function validTable() {
+        let t = request.resource.data;
+        return isSelf(t.owner) && t.id == tableId && t.slug is string && t.slug.size() > 0
+          && t.viewers is list && t.owner in t.viewers
+          && t.editors is list && t.session is map;
+      }
+
+      // Existing child ownership is authoritative. Admin imports and transfers
+      // must keep it aligned with the table; clients cannot change ownership.
+      function ownerUpdate(id) {
+        return isSelf(resource.data.owner)
+          && request.resource.data.owner == resource.data.owner
+          && request.resource.data.id == id;
+      }
+
+      // getAfter supports the initial table + card + category + scene batch.
+      function validNewChild(id) {
+        let child = request.resource.data;
+        return isSelf(child.owner) && child.id == id && child.tableId == tableId
+          && child.owner == tableAfter(tableId).owner;
+      }
+
+      allow read: if request.auth != null && request.auth.uid in resource.data.viewers;
+      allow create: if validTable();
+      allow update: if isSelf(resource.data.owner) && validTable()
+        && request.resource.data.slug == resource.data.slug;
+
+      match /categories/{categoryId} {
+        allow get: if isSelf(resource.data.owner);
+        allow list: if request.auth != null && isSelf(table().owner);
+        allow create: if validNewChild(categoryId);
+        allow update: if ownerUpdate(categoryId) && request.resource.data.tableId == tableId;
+      }
+
+      match /scenes/{sceneId} {
+        allow get: if isSelf(resource.data.owner) || (request.auth != null
+          && resource.data.deleted == false && assignedViewer(table(), sceneId));
+        allow list: if request.auth != null && isSelf(table().owner);
+        allow create: if validNewChild(sceneId);
+        allow update: if ownerUpdate(sceneId) && request.resource.data.tableId == tableId;
+
+        match /elements/{elementId} {
+          function canReadElement(t) {
+            return isSelf(t.owner) || (assignedViewer(t, sceneId)
+              && resource.data.enabled == true && resource.data.owner == t.owner
+              && get(/databases/$(database)/documents/tables/$(tableId)/scenes/$(sceneId)).data.deleted == false);
+          }
+
+          // The canvas query filters by owner. Keep the table fallback for
+          // unfiltered owner lists and live viewer permissions.
+          allow read: if isSelf(resource.data.owner)
+            || (request.auth != null && canReadElement(table()));
+          allow create: if isSelf(request.resource.data.owner)
+            && request.resource.data.id == elementId
+            && request.resource.data.owner == tableAfter(tableId).owner
+            && getAfter(/databases/$(database)/documents/tables/$(tableId)/scenes/$(sceneId)).data.owner == request.auth.uid;
+          allow update: if ownerUpdate(elementId);
+          allow delete: if isSelf(resource.data.owner);
+        }
+      }
+    }
+  }
+}

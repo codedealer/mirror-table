@@ -98,6 +98,9 @@ sw.*
 # Vercel
 .vercel
 /service-account.json
+/.firebase/
+/.firebaserc
+/firestore.indexes.export.json
 .vscode/settings.json
 
 .scratch/
