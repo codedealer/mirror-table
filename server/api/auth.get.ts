@@ -1,7 +1,7 @@
 import type { App } from 'firebase-admin/app';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import type { Credentials } from 'google-auth-library';
-import type { AccessTokenReturnType } from '~/models/types';
+import type { AccessTokenReturnType } from '~/shared/api';
 import { getFirestore } from 'firebase-admin/firestore';
 import { OAuth2Client } from 'google-auth-library';
 import { getFirebaseApp } from '~/server/lib/firebase-admin';

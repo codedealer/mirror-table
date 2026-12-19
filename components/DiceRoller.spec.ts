@@ -421,7 +421,7 @@ describe('dice roller development result presets', () => {
       ['Total', '10'],
     ]);
     expect(breakdown.findAll('.dice-roller__nimble-breakdown-operator').map(operator => operator.text())).toEqual(['+', '+', '=']);
-    expect(breakdown.attributes('style')).toContain('repeat(2, minmax(0, 1fr) auto)');
+    expect(breakdown.attributes('style')).toContain('repeat(2, minmax(0px, 1fr) auto)');
     expect(groupedPools[0]!.text().match(/Nimble damage/g)).toHaveLength(1);
     expect(groupedPools[0]!.text()).toContain('Primary');
     expect(groupedPools[0]!.text()).toContain('Extra');
@@ -557,8 +557,8 @@ describe('dice roller development result presets', () => {
     ]);
     expect(repeatedNimbleGroups.every(group => group.findAll('.dice-roller__nimble-breakdown-term').length === 3)).toBe(true);
     expect(repeatedNimbleGroups.map(group => group.get('.dice-roller__nimble-breakdown').attributes('style'))).toEqual([
-      expect.stringContaining('repeat(1, minmax(0, 1fr) auto)'),
-      expect.stringContaining('repeat(1, minmax(0, 1fr) auto)'),
+      expect.stringContaining('repeat(1, minmax(0px, 1fr) auto)'),
+      expect.stringContaining('repeat(1, minmax(0px, 1fr) auto)'),
     ]);
     expect(wrapper.get('[aria-label="Final calculation"] strong').text()).toBe('((3 + 2) + (4 + 2)) = 11');
 

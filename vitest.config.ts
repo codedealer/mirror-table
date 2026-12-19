@@ -12,6 +12,6 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['**/*.spec.ts'],
-    exclude: ['node_modules/**', '.nuxt/**', '.output/**'],
+    exclude: ['node_modules/**', '.nuxt/**', '.output/**', '.scratch/**'],
   },
 });

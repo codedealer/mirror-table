@@ -24,7 +24,7 @@ const handleSignIn = async () => {
 
   await navigateTo('/dashboard');
 };
-useServerSeoMeta({
+useSeoMeta({
   title: 'Mirror Table - Virtual Tabletop Display',
   ogTitle: 'Mirror Table - Virtual Tabletop Display',
   ogImage: '/logo.svg',
@@ -124,7 +124,6 @@ definePageMeta({
 .welcome-card {
   @extend .index-card;
   padding-bottom: 100px;
-  --va-card-box-shadow: 0 0.25rem 0.5rem rgba(241, 4, 95, 0.5);
   .va-card__title {
     font-size: 2rem;
     font-weight: 400;

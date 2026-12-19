@@ -1,7 +1,7 @@
 .va-card.hover-panel {
   --va-card-padding: 0.325rem;
   --va-divider-margin: 0;
-  --va-card-box-shadow: 0px 0px 20px 11px #00000053;
+  outline: 1px solid var(--va-background-border);
   display: flex;
   align-items: stretch;
 }

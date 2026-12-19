@@ -121,12 +121,8 @@ const uploadImage = async () => {
       template: PickerViewTemplates.IMAGES,
       allowUpload: true,
       callback: (result) => {
-        if (
-          result.action === google.picker.Action.PICKED
-          && result.docs.length > 0
-        ) {
-          const pickedFile = result.docs[0];
-
+        const pickedFile = result.docs?.[0];
+        if (result.action === google.picker.Action.PICKED && pickedFile) {
           emits('upload', pickedFile.id);
         }
       },

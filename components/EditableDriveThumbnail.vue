@@ -106,8 +106,8 @@ async function pick() {
       template: 'images',
       allowUpload: true,
       callback: (result) => {
-        if (result.action === google.picker.Action.PICKED && result.docs.length) {
-          const id = result.docs[0].id;
+        const id = result.docs?.[0]?.id;
+        if (result.action === google.picker.Action.PICKED && id) {
           cancelEdit();
           if (session.select(id))
             publishSelection(id);

@@ -1,14 +1,17 @@
 import { defineNuxtConfig } from 'nuxt/config'
 import { createResolver } from '@nuxt/kit'
+import { vuestic } from '@vuestic/compiler/vite'
 
 const { resolve } = createResolver(import.meta.url)
 
 export default defineNuxtConfig({
   app: {
     head: {
+      title: 'Mirror Table',
       meta: [
         { charset: 'utf-8' },
         { name: 'viewport', content: 'width=device-width,initial-scale=1' },
+        { name: 'color-scheme', content: 'dark' },
       ],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' },
@@ -64,42 +67,10 @@ export default defineNuxtConfig({
   },
   spaLoadingTemplate: resolve('./loader.html'),
   vite: {
-    vue: {
-      script: {
-        defineModel: true,
-        propsDestructure: true,
-      },
-    },
+    // @vuestic/nuxt registers the components and loads vuestic.config.ts for SSR.
+    plugins: vuestic({ cssLayers: true, config: true, autoImport: false, devtools: false }),
   },
   vuestic: {
     css: ['reset', 'typography'],
-    config: {
-      colors: {
-        presets: {
-          dark: {
-            primary: '#FA45AB',
-            secondary: '#2DE8FA',
-            tertiary: '#7a8491',
-            'primary-dark': '#AD1F70',
-            'secondary-dark': '#28A2AD',
-            'danger-dark': '#6f160e',
-          }
-        },
-        currentPresetName: 'dark',
-      },
-      components: {
-        presets: {
-          VaButton: {
-            outlined: {
-              backgroundOpacity: 0,
-              borderColor: 'primary',
-              hoverMaskColor: 'primary',
-              pressedMaskColor: 'primary',
-              pressedOpacity: 0.3,
-            },
-          },
-        },
-      },
-    },
   },
 })

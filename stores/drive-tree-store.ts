@@ -434,7 +434,7 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
           callback: (result) => {
             if (
               result.action === google.picker.Action.PICKED
-              && result.docs.length > 0
+              && result.docs?.length
             ) {
               resolve(
                 result.docs

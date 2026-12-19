@@ -131,7 +131,7 @@ onUnmounted(() => {
   max-width: 280px;
 
   &__card {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    outline: 1px solid var(--va-background-border);
     background: var(--va-background-secondary);
     color: rgb(var(--va-text-primary));
     padding: var(--va-dropdown-content-padding, 0);

@@ -49,9 +49,8 @@ const openPicker = async () => {
       template: 'images',
       allowUpload: true,
       callback: (result) => {
-        console.log('picker callback: ', result);
-        if (result.action === google.picker.Action.PICKED) {
-          const pickedFile = result.docs[0];
+        const pickedFile = result.docs?.[0];
+        if (result.action === google.picker.Action.PICKED && pickedFile) {
           fileId.value = pickedFile.id;
         }
       },

@@ -1,9 +1,9 @@
 import type { DecodedIdToken } from 'firebase-admin/auth';
-import type { AccessTokenReturnType } from '~/models/types';
+import type { AccessTokenReturnType } from '~/shared/api';
 import { getFirestore } from 'firebase-admin/firestore';
 import { OAuth2Client } from 'google-auth-library';
-import { isObject } from '~/models/types';
 import { getFirebaseApp } from '~/server/lib/firebase-admin';
+import { isObject } from '~/shared/api';
 
 const addRefreshToken = async (idToken: DecodedIdToken, refreshToken: string) => {
   const app = getFirebaseApp();

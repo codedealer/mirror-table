@@ -8,22 +8,22 @@ const imageTemplate = (
   builder: google.picker.PickerBuilder,
   options: Required<BuildPickerOptions>,
 ) => {
-  return builder.addView(new google.picker.DocsView(google.picker.ViewId.DOCS_IMAGES)
+  const view = new google.picker.DocsView(google.picker.ViewId.DOCS_IMAGES)
     .setIncludeFolders(true)
-    .setSelectFolderEnabled(false)
-    .setParent(options.parentId),
-  );
+    .setSelectFolderEnabled(false);
+  view.setParent(options.parentId);
+  return builder.addView(view);
 };
 
 const allTemplate = (
   builder: google.picker.PickerBuilder,
   options: Required<BuildPickerOptions>,
 ) => {
-  return builder.addView(new google.picker.DocsView(google.picker.ViewId.DOCS)
+  const view = new google.picker.DocsView(google.picker.ViewId.DOCS)
     .setIncludeFolders(true)
-    .setSelectFolderEnabled(true)
-    .setParent(options.parentId),
-  );
+    .setSelectFolderEnabled(true);
+  view.setParent(options.parentId);
+  return builder.addView(view);
 };
 
 const TemplateMap: Record<

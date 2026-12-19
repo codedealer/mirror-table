@@ -162,7 +162,7 @@ export const useTableImportImagesAsScenes = () => {
         callback: (result) => {
           if (
             result.action === google.picker.Action.PICKED
-            && result.docs.length > 0
+            && result.docs?.length
           ) {
             resolve(result.docs.map(doc => doc.id).filter((id): id is string => !!id));
             return;

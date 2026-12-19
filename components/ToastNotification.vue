@@ -103,7 +103,6 @@ onMounted(() => {
   margin: 1rem 2rem;
   align-items: center;
   border-radius: 12px;
-  box-shadow: 2px 2px 12px rgba(0, 0, 0, 0.4);
   border: 1px solid var(--va-background-border);
   &:first-child {
     margin-top: 2rem;

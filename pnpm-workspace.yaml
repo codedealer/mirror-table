@@ -1,6 +1,11 @@
 # Allow dependencies to enter the graph only after being available for 24 hours.
 minimumReleaseAge: 1440
 
+# The Vuestic module supports Nuxt 4 but still installs Nuxt 3 as a dependency.
+overrides:
+  '@vuestic/nuxt>nuxt': ^4.7.1
+  '@vuestic/nuxt>@nuxt/kit': ^4.7.1
+
 allowBuilds:
   '@firebase/util': true
   '@parcel/watcher': true
