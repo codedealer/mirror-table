@@ -4,9 +4,11 @@ const store = useTableExplorerModalStore();
 
 <template>
   <va-modal
-    v-model="store.modalState"
+    :model-value="store.modalState"
+    :no-dismiss="store.loading"
     hide-default-actions
     size="small"
+    @update:model-value="!$event && store.hide()"
   >
     <h2 class="va-h2">
       {{ store.formTitle }}
@@ -24,12 +26,15 @@ const store = useTableExplorerModalStore();
         :max-length="120"
         required
         autofocus
+        :readonly="store.loading"
       />
 
       <div class="vertical-form__actions">
         <va-button
           preset="plain"
           color="secondary-dark"
+          type="button"
+          :disabled="store.loading"
           @click="store.hide"
         >
           Cancel
@@ -37,6 +42,7 @@ const store = useTableExplorerModalStore();
         <va-button
           preset="outlined"
           type="submit"
+          :disabled="store.loading"
           :loading="store.loading"
         >
           {{ store.docId ? 'Update' : 'Create' }}

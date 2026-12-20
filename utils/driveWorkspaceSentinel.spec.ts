@@ -39,4 +39,34 @@ describe('drive workspace sentinel', () => {
     expect(parentFolder.createWorkspaceFolder).toHaveBeenCalledExactlyOnceWith('Mirror Table');
     expect(userStore.updateProfileSettings).toHaveBeenCalledExactlyOnceWith({ driveFolderId: 'workspace-id' });
   });
+
+  it('does not open a provisioning prompt if the choice was superseded during validation', async () => {
+    const check = Promise.withResolvers<void>();
+    parentFolder.checkWorkspaceFolder.mockReturnValueOnce(check.promise);
+    let current = true;
+    const pending = driveWorkspaceSentinel({ isCurrent: () => current });
+    current = false;
+    check.reject(Object.assign(new Error('Invalid parent folder'), { code: 'drive_invalid_parent_folder' }));
+
+    await expect(pending).resolves.toBeUndefined();
+    expect(driveStore.promptToCreateParentFolder).not.toHaveBeenCalled();
+    expect(userStore.updateProfileSettings).not.toHaveBeenCalled();
+  });
+
+  it('does not persist a provisioned workspace if the choice was superseded during creation', async () => {
+    const creation = Promise.withResolvers<string>();
+    const creating = Promise.withResolvers<void>();
+    parentFolder.createWorkspaceFolder.mockImplementationOnce(() => {
+      creating.resolve();
+      return creation.promise;
+    });
+    let current = true;
+    const pending = driveWorkspaceSentinel({ isCurrent: () => current });
+    await creating.promise;
+    current = false;
+    creation.resolve('workspace-id');
+
+    await expect(pending).resolves.toBeUndefined();
+    expect(userStore.updateProfileSettings).not.toHaveBeenCalled();
+  });
 });

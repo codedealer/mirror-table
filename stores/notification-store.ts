@@ -3,9 +3,10 @@ import { acceptHMRUpdate, defineStore } from 'pinia';
 
 export const useNotificationStore = defineStore('notification', () => {
   const notifications = ref<Notification[]>([]);
+  let nextId = 0;
 
   const add = (notification: Partial<Notification>) => {
-    const id = new Date().getTime().toString();
+    const id = `${Date.now()}-${nextId++}`;
     notifications.value.push({
       id,
       message: notification.message ?? '',

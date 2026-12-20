@@ -80,18 +80,22 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
   });
 
   let activeProfileUid: string | null = null;
-  let initializedProfileUid: string | null = null;
-  let initializationGeneration = 0;
+  let navigationChoice: symbol | undefined;
+  const pendingChildLoads = new Set<() => void>();
 
-  const captureProfileGuard = () => {
-    const uid = user.value?.uid ?? null;
-    const generation = initializationGeneration;
-
-    return () => generation === initializationGeneration
-      && (user.value?.uid ?? null) === uid
-      && !!profile.value;
+  const captureNavigationGuard = () => {
+    const uid = activeProfileUid;
+    const choice = navigationChoice;
+    return () => choice === navigationChoice && uid === activeProfileUid && !!profile.value;
   };
 
+  const beginNavigation = () => {
+    navigationChoice = Symbol('Drive navigation choice');
+    // Parent lookup can keep the old root on screen. Release its pending child
+    // loaders now so their late completions cannot clear the new choice's loading.
+    pendingChildLoads.forEach(finish => finish());
+    return captureNavigationGuard();
+  };
   const setNodeLoading = (node: DriveTreeNode, loading: boolean) => {
     node.loading = loading;
     if (node.children) {
@@ -115,104 +119,117 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
     node: DriveTreeNode,
     options?: { silentErrors?: boolean; isCurrent?: () => boolean },
   ) => {
-    let success = false;
+    const root = visibleRootNode.value;
+    const isCurrentChoice = options?.isCurrent ?? captureNavigationGuard();
+    const isCurrent = () => isCurrentChoice() && visibleRootNode.value === root;
+    if (!isCurrent()) {
+      return false;
+    }
 
+    const finish = () => {
+      if (pendingChildLoads.delete(finish)) {
+        setNodeLoading(node, false);
+      }
+    };
+    pendingChildLoads.add(finish);
     try {
       setNodeLoading(node, true);
 
       const driveFileStore = useDriveFileStore();
-      const nextChildren = buildNodes(await driveFileStore.listFilesInFolder(node.id));
-
-      node.children = reconcileNodes(node.children, nextChildren);
-
-      node.loaded = true;
-      success = true;
-    } catch (e) {
-      if (!options?.silentErrors && (!options?.isCurrent || options.isCurrent())) {
-        const notificationStore = useNotificationStore();
-        notificationStore.error(extractErrorMessage(e));
+      const files = await driveFileStore.listFilesInFolder(node.id);
+      if (!isCurrent()) {
+        return false;
       }
+
+      node.children = reconcileNodes(node.children, buildNodes(files));
+      node.loaded = true;
+      return true;
+    } catch (e) {
+      if (!options?.silentErrors && isCurrent()) {
+        useNotificationStore().error(extractErrorMessage(e));
+      }
+      return false;
     } finally {
-      if (node) {
-        setNodeLoading(node, false);
+      finish();
+    }
+  };
+
+  const navigateToRoot = async (
+    newVisibleRootNode: DriveTreeNode | undefined,
+    isCurrent: () => boolean,
+    mode: 'explicit' | 'restore' | 'initialize',
+  ) => {
+    if (!isCurrent()) {
+      return false;
+    }
+
+    visibleRootNode.value = newVisibleRootNode === undefined
+      ? createVisibleRootNode(canonicalRootId.value)
+      : {
+          id: newVisibleRootNode.id,
+          label: newVisibleRootNode.label,
+          isFolder: newVisibleRootNode.isFolder,
+          loaded: false,
+          loading: false,
+          disabled: newVisibleRootNode.disabled,
+          ...(newVisibleRootNode.icon !== undefined && { icon: newVisibleRootNode.icon }),
+        };
+    const selectedRoot = visibleRootNode.value;
+    selectedRoot.loading = true;
+
+    if (mode === 'restore' && !selectedRoot.id) {
+      selectedRoot.loading = false;
+      return false;
+    }
+    const explicit = mode === 'explicit';
+    // Restoring an existing preference must never prompt for or provision a workspace.
+    if (mode !== 'restore') {
+      try {
+        const workspaceFolderId = await driveWorkspaceSentinel({ isCurrent });
+        if (!isCurrent()) {
+          return false;
+        }
+        if (!newVisibleRootNode && workspaceFolderId) {
+          // The profile snapshot may not have received the newly provisioned workspace ID yet.
+          selectedRoot.id = workspaceFolderId;
+        }
+      } catch (e) {
+        if (isCurrent()) {
+          selectedRoot.loading = false;
+          if (explicit) {
+            useNotificationStore().error(extractErrorMessage(e));
+          }
+        }
+        return false;
       }
     }
 
-    return success;
+    const loaded = await loadChildren(selectedRoot, { silentErrors: !explicit, isCurrent });
+    if (!loaded || !isCurrent()) {
+      return false;
+    }
+    if (explicit) {
+      try {
+        await userStore.updateProfileSettings({ lastVisibleRootFolderId: selectedRoot.id });
+      } catch (e) {
+        if (isCurrent()) {
+          useNotificationStore().error(extractErrorMessage(e));
+        }
+      }
+    }
+    return isCurrent();
   };
 
-  const setVisibleRootFolder = async (
-    newVisibleRootNode?: DriveTreeNode,
-    options: { persist?: boolean; silentErrors?: boolean; isCurrent?: () => boolean } = {},
-  ) => {
-    let success = false;
-
+  const setVisibleRootFolder = async (node?: DriveTreeNode) => {
     if (!profile.value) {
       throw new Error('Setting visible Drive root when profile is not loaded');
     }
-
-    const isCurrent = options.isCurrent ?? captureProfileGuard();
-    let selectedRoot: DriveTreeNode | undefined;
-    try {
-      if (!isCurrent()) {
-        return false;
-      }
-      visibleRootNode.value = newVisibleRootNode === undefined
-        ? createVisibleRootNode(canonicalRootId.value)
-        : {
-            id: newVisibleRootNode.id,
-            label: newVisibleRootNode.label,
-            isFolder: newVisibleRootNode.isFolder,
-            loaded: false,
-            loading: false,
-            disabled: newVisibleRootNode.disabled,
-            ...(newVisibleRootNode.icon !== undefined && { icon: newVisibleRootNode.icon }),
-          };
-      selectedRoot = visibleRootNode.value;
-      selectedRoot.loading = true;
-
-      const workspaceFolderId = await driveWorkspaceSentinel();
-      if (!isCurrent()) {
-        return false;
-      }
-      if (!newVisibleRootNode && workspaceFolderId) {
-        // The sentinel may have just provisioned the workspace, while the profile
-        // snapshot that updates canonicalRootId is still in flight.
-        selectedRoot.id = workspaceFolderId;
-      }
-
-      success = await loadChildren(selectedRoot, {
-        silentErrors: options.silentErrors,
-        isCurrent,
-      });
-      if (success && options.persist !== false && isCurrent() && visibleRootNode.value === selectedRoot) {
-        try {
-          await userStore.updateProfileSettings({ lastVisibleRootFolderId: selectedRoot.id });
-        } catch (e) {
-          if (isCurrent()) {
-            const notificationStore = useNotificationStore();
-            notificationStore.error(extractErrorMessage(e));
-          }
-        }
-      }
-    } catch (e) {
-      if (!options.silentErrors && isCurrent()) {
-        const notificationStore = useNotificationStore();
-        notificationStore.error(extractErrorMessage(e));
-      }
-    } finally {
-      if (selectedRoot) {
-        selectedRoot.loading = false;
-      }
-    }
-
-    return success;
+    return await navigateToRoot(node, beginNavigation(), 'explicit');
   };
 
   const resetVisibleRootFolder = async () => {
     return await setVisibleRootFolder();
   };
-
   const refreshVisibleRootFolder = async (options?: { onlyIfFolderId?: string }) => {
     const visibleRootId = visibleRootNode.value.id;
 
@@ -230,25 +247,21 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
   watch(
     [() => user.value?.uid ?? null, profile, isReady],
     async ([uid, currentProfile, driveReady]) => {
-      if (uid !== activeProfileUid) {
-        activeProfileUid = uid;
-        initializationGeneration++;
-        initializedProfileUid = null;
+      const profileUid = currentProfile ? uid : null;
+      if (profileUid !== activeProfileUid) {
+        activeProfileUid = profileUid;
+        navigationChoice = undefined;
+        pendingChildLoads.forEach(finish => finish());
         visibleRootNode.value = createVisibleRootNode();
         openFolderIds.value = new Set();
       }
 
-      if (!uid || !currentProfile || !driveReady || initializedProfileUid === uid) {
+      if (!profileUid || !currentProfile || !driveReady || navigationChoice) {
         return;
       }
 
-      initializedProfileUid = uid;
-      const generation = initializationGeneration;
-      const isCurrent = () => generation === initializationGeneration
-        && user.value?.uid === uid
-        && !!profile.value;
+      const isCurrent = beginNavigation();
       const savedRootId = currentProfile.settings.lastVisibleRootFolderId;
-
       if (savedRootId) {
         try {
           const driveFileStore = useDriveFileStore();
@@ -258,96 +271,68 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
           }
 
           if (file && !file.trashed && file.mimeType === DriveMimeTypes.FOLDER) {
-            const restored = await setVisibleRootFolder(DriveTreeNodeFactory(file), {
-              persist: false,
-              silentErrors: true,
-              isCurrent,
-            });
+            const restored = await navigateToRoot(DriveTreeNodeFactory(file), isCurrent, 'restore');
             if (restored || !isCurrent()) {
               return;
             }
           }
         } catch {
-          // A stale or inaccessible preference is not an initialization error.
+          // An inaccessible preference is not an initialization error.
         }
       }
 
       if (isCurrent()) {
-        await setVisibleRootFolder(undefined, { persist: false, isCurrent });
+        await navigateToRoot(undefined, isCurrent, savedRootId ? 'restore' : 'initialize');
       }
     },
     { immediate: true, flush: 'sync' },
   );
 
   const setVisibleRootToParent = async () => {
-    if (!profile.value) {
-      return false;
-    }
-
-    const isCurrent = captureProfileGuard();
     const rootNode = visibleRootNode.value;
-    const isCurrentRoot = () => isCurrent() && visibleRootNode.value === rootNode;
+    if (!profile.value || !rootNode.id) {
+      return false;
+    }
+
+    const isCurrent = beginNavigation();
     const driveFileStore = useDriveFileStore();
-    if (!rootNode.id) {
-      return false;
-    }
-
-    let rootFile: DriveFile | undefined;
-    try {
-      ({ file: rootFile } = await driveFileStore.getFile(
-        rootNode.id,
-        DataRetrievalStrategies.CACHE_ONLY,
-      ));
-    } catch {
-      // If cache is missing, we cannot resolve parent without fetching.
-      return false;
-    }
-
-    if (!isCurrentRoot()) {
-      return false;
-    }
-
-    if (!rootFile?.parents) {
-      return false;
-    }
-
-    const parentId = rootFile.parents[0];
-
-    if (!parentId) {
-      return false;
-    }
-
+    rootNode.loading = true;
     let parentNode: DriveTreeNode;
     try {
-      rootNode.loading = true;
-
-      const { file: parentFile } = await driveFileStore.getFile(parentId);
-      if (!isCurrentRoot()) {
+      let rootFile: DriveFile | undefined;
+      try {
+        ({ file: rootFile } = await driveFileStore.getFile(rootNode.id, DataRetrievalStrategies.CACHE_ONLY));
+      } catch {
+        // If cache is missing, we cannot resolve parent without fetching.
         return false;
       }
 
+      const parentId = rootFile?.parents?.[0];
+      if (!isCurrent() || !parentId) {
+        return false;
+      }
+
+      const { file: parentFile } = await driveFileStore.getFile(parentId);
+      if (!isCurrent()) {
+        return false;
+      }
       if (!parentFile) {
         throw new Error('Parent file not found');
       }
-
       parentNode = DriveTreeNodeFactory(parentFile);
     } catch (e) {
-      if (isCurrentRoot()) {
-        const notificationStore = useNotificationStore();
-        notificationStore.error(extractErrorMessage(e));
+      if (isCurrent()) {
+        useNotificationStore().error(extractErrorMessage(e));
       }
       return false;
     } finally {
-      rootNode.loading = false;
+      if (isCurrent()) {
+        rootNode.loading = false;
+      }
     }
 
-    if (!isCurrentRoot()) {
-      return false;
-    }
-
-    return await setVisibleRootFolder(parentNode, { isCurrent });
+    return await navigateToRoot(parentNode, isCurrent, 'explicit');
   };
-
   const createChild = async (
     nameOrFile: string | File,
     parent: DriveTreeNode,
@@ -546,30 +531,28 @@ export const useDriveTreeStore = defineStore('drive-tree', () => {
     node: DriveTreeNode,
     oldParent: DriveTreeNode,
     newParent: DriveTreeNode,
-  ) => {
+  ): Promise<boolean> => {
     try {
       setNodeLoading(node, true);
 
       await moveFile(node.id, oldParent.id, newParent.id);
-
-      // Update store data in-place so it stays consistent with the tree's visual state.
-      // Calling loadChildren would create new node objects and orphan existing stats.
-      if (oldParent.children) {
-        oldParent.children = oldParent.children.filter(c => c.id !== node.id);
-      }
-      if (newParent.loaded) {
-        const nextChildren = newParent.children ?? [];
-        if (!nextChildren.some(child => child.id === node.id)) {
-          newParent.children = [...nextChildren, node];
-        }
-      }
     } catch (e) {
       const notificationStore = useNotificationStore();
       notificationStore.error(extractErrorMessage(e));
       console.error(e);
+      return false;
     } finally {
       setNodeLoading(node, false);
     }
+
+    if (oldParent.children) {
+      oldParent.children = oldParent.children.filter(child => child.id !== node.id);
+    }
+    if (newParent.loaded) {
+      const children = newParent.children ?? [];
+      newParent.children = [...children.filter(child => child.id !== node.id), node];
+    }
+    return true;
   };
 
   return {

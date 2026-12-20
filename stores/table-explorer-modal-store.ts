@@ -11,11 +11,10 @@ export const useTableExplorerModalStore = defineStore('table-explorer-modal', ()
   const categoryPath = ref<string[]>();
   const modalType = ref<'scene' | 'category'>('scene');
 
-  const cancel = () => {
+  const clearForm = () => {
     formTitle.value = '';
     title.value = '';
     parent.value = undefined;
-    loading.value = false;
     docId.value = undefined;
     categoryPath.value = undefined;
   };
@@ -28,54 +27,46 @@ export const useTableExplorerModalStore = defineStore('table-explorer-modal', ()
     id?: string,
     parentCategoryPath?: string[],
   ) => {
-    cancel();
+    if (loading.value) {
+      return;
+    }
 
     modalType.value = type;
     formTitle.value = header;
     parent.value = parentNode;
-
-    if (name) {
-      title.value = name;
-    }
-
-    if (id) {
-      docId.value = id;
-    }
-
-    if (parentCategoryPath) {
-      categoryPath.value = parentCategoryPath;
-    }
-
+    title.value = name ?? '';
+    docId.value = id;
+    categoryPath.value = parentCategoryPath;
     modalState.value = true;
   };
 
   const hide = () => {
-    cancel();
+    if (loading.value) {
+      return;
+    }
+    clearForm();
     modalState.value = false;
   };
 
   const submit = async () => {
-    if (!parent.value) {
+    if (loading.value || !modalState.value || !parent.value) {
       return;
     }
     loading.value = true;
 
-    const tableExplorerStore = useTableExplorerStore();
+    try {
+      const tableExplorerStore = useTableExplorerStore();
+      const outcome = modalType.value === 'scene'
+        ? await tableExplorerStore.saveScene(title.value, parent.value, docId.value, categoryPath.value)
+        : await tableExplorerStore.saveCategory(title.value, parent.value, docId.value);
 
-    if (modalType.value === 'scene') {
-      await tableExplorerStore.saveScene(
-        title.value,
-        parent.value,
-        docId.value,
-        categoryPath.value,
-      );
-    } else {
-      await tableExplorerStore.saveCategory(title.value, parent.value, docId.value);
+      if (outcome.status !== 'rejected' && outcome.status !== 'compensated') {
+        modalState.value = false;
+        clearForm();
+      }
+    } finally {
+      loading.value = false;
     }
-
-    loading.value = false;
-
-    hide();
   };
 
   return {
@@ -85,7 +76,6 @@ export const useTableExplorerModalStore = defineStore('table-explorer-modal', ()
     title,
     docId,
     parent,
-    cancel,
     show,
     hide,
     submit,

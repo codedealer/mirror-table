@@ -37,6 +37,7 @@ useHeTreeChildrenSync({
   node: toRef(() => props.node),
   stat: toRef(() => props.stat),
   tree: treeRef,
+  reconcileOnMount: true,
 });
 
 const setRootFolder = () => {

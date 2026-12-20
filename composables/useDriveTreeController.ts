@@ -16,6 +16,7 @@ export const useDriveTreeController = () => {
   const pendingFolderDropTarget = ref<Stat<DriveTreeNode> | null>(null);
   const dragOpenProgress = ref<DriveTreeDragOpenProgress | null>(null);
   let dragOpenTimer: ReturnType<typeof setTimeout> | null = null;
+  const hoverOpenedFolders = new Set<Stat<DriveTreeNode>>();
 
   const clearHoverTimer = () => {
     if (dragOpenTimer) {
@@ -44,6 +45,12 @@ export const useDriveTreeController = () => {
     hoveredFolderTarget.value = null;
     pendingFolderDropTarget.value = null;
     dragOpenProgress.value = null;
+    for (const stat of hoverOpenedFolders) {
+      if (!driveTreeStore.openFolderIds.has(stat.data.id)) {
+        stat.open = false;
+      }
+    }
+    hoverOpenedFolders.clear();
     if (!keepSharedPayload) {
       draggedFileDragPayload.value = null;
     }
@@ -89,13 +96,13 @@ export const useDriveTreeController = () => {
         return;
       }
 
-      if (!stat.data.loaded) {
-        await driveTreeStore.loadChildren(stat.data);
-      }
-
+      const loaded = stat.data.loaded || await driveTreeStore.loadChildren(stat.data);
       if (hoveredFolderTarget.value === stat) {
-        stat.open = true;
-        driveTreeStore.setFolderOpen(stat.data.id, true);
+        if (loaded && !stat.open) {
+          // Hover opens a path for browsing; dropping does not persist it until Drive succeeds.
+          stat.open = true;
+          hoverOpenedFolders.add(stat);
+        }
         dragOpenProgress.value = null;
       }
     }, DRAG_OPEN_DELAY);
@@ -121,15 +128,12 @@ export const useDriveTreeController = () => {
     return true;
   };
 
-  const restoreOriginalPosition = (draggedStat: Stat<DriveTreeNode>) => {
-    const startInfo = dragContext.startInfo;
-    if (!startInfo) {
+  const restoreOriginalPosition = ({ tree, dragNode, parent, indexBeforeDrop }: typeof dragContext.startInfo) => {
+    if (dragNode.parent === parent && tree.getSiblings(dragNode)[indexBeforeDrop] === dragNode) {
       return;
     }
-
-    const startParentStat = startInfo.parent as Stat<DriveTreeNode> | null;
-    startInfo.tree.batchUpdate(() => {
-      startInfo.tree.move(draggedStat, startParentStat, startInfo.indexBeforeDrop);
+    tree.batchUpdate(() => {
+      tree.move(dragNode, parent, indexBeforeDrop);
     });
   };
 
@@ -173,38 +177,44 @@ export const useDriveTreeController = () => {
       return;
     }
 
-    const oldParentStat = startInfo.parent as Stat<DriveTreeNode> | null;
-    const oldParentId = oldParentStat?.data.id ?? driveTreeStore.visibleRootNode.id;
-    const oldParentNode: DriveTreeNode = oldParentStat
-      ? oldParentStat.data
-      : driveTreeStore.visibleRootNode;
-
+    const root = driveTreeStore.visibleRootNode;
+    const oldParentNode: DriveTreeNode = startInfo.parent?.data ?? root;
     const resolvedTargetStat = pendingFolderDropTarget.value
-      ?? (targetInfo?.parent as Stat<DriveTreeNode> | null)
-      ?? (draggedStat.parent as Stat<DriveTreeNode> | null);
-    const newParentId = resolvedTargetStat?.data.id ?? driveTreeStore.visibleRootNode.id;
-    const droppedInSameParent = newParentId === oldParentId;
+      ?? (targetInfo?.parent as Stat<DriveTreeNode> | null | undefined);
+    const newParentNode = resolvedTargetStat?.data ?? root;
+    const revealAsRoot = resolvedTargetStat && resolvedTargetStat.level >= TREE_MAX_DEPTH;
+    const foldersToOpen: string[] = [];
+    if (!revealAsRoot && resolvedTargetStat) {
+      if (resolvedTargetStat.open) {
+        foldersToOpen.push(newParentNode.id);
+      }
+      for (let ancestor = resolvedTargetStat.parent; ancestor; ancestor = ancestor.parent) {
+        if (hoverOpenedFolders.has(ancestor)) {
+          foldersToOpen.push(ancestor.data.id);
+        }
+      }
+    }
 
+    // he-tree already repositioned its stat. Keep showing the original position until
+    // Drive commits; the store's child collections then drive the widget update.
+    restoreOriginalPosition(startInfo);
     clearDragState();
-
-    if (droppedInSameParent) {
-      restoreOriginalPosition(draggedStat);
+    if (newParentNode.id === oldParentNode.id) {
       return;
     }
 
-    const newParentNode: DriveTreeNode = resolvedTargetStat
-      ? resolvedTargetStat.data
-      : driveTreeStore.visibleRootNode;
+    const moved = await driveTreeStore.moveNode(draggedNode, oldParentNode, newParentNode);
+    if (!moved) {
+      return;
+    }
 
-    await driveTreeStore.moveNode(draggedNode, oldParentNode, newParentNode);
-
-    if (resolvedTargetStat && resolvedTargetStat.level >= TREE_MAX_DEPTH) {
+    if (revealAsRoot) {
       await driveTreeStore.setVisibleRootFolder(newParentNode);
       return;
     }
 
-    if (resolvedTargetStat?.open) {
-      driveTreeStore.setFolderOpen(newParentNode.id, true);
+    for (const folderId of foldersToOpen) {
+      driveTreeStore.setFolderOpen(folderId, true);
     }
   };
 

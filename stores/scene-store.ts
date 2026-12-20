@@ -102,60 +102,53 @@ export const useSceneStore = defineStore('scene', () => {
 
     const stageStore = useCanvasStageStore();
 
-    try {
-      // If position is provided, place asset at that position (centered on the coordinates)
-      // Otherwise, use the default fitToStage behavior
-      const isBackground = options?.selectionGroup === SelectionGroups.BACKGROUND;
-      const positioningFunction = position
-        ? (container: WithIdPlaceholders<ElementContainerConfig>) => {
-            // Calculate visual size accounting for scale
-            const visualWidth = (container.width ?? 0) * (container.scaleX ?? 1);
-            const visualHeight = (container.height ?? 0) * (container.scaleY ?? 1);
-            return {
-              ...container,
-              x: position.x - visualWidth / 2,
-              y: position.y - visualHeight / 2,
-            };
-          }
-        : (container: WithIdPlaceholders<ElementContainerConfig>) => isBackground
-            ? stageStore.fitToStage(container, { labelPadding: 0 })
-            : stageStore.fitToStage(container);
+    // If position is provided, place asset at that position (centered on the coordinates)
+    // Otherwise, use the default fitToStage behavior
+    const isBackground = options?.selectionGroup === SelectionGroups.BACKGROUND;
+    const positioningFunction = position
+      ? (container: WithIdPlaceholders<ElementContainerConfig>) => {
+          // Calculate visual size accounting for scale
+          const visualWidth = (container.width ?? 0) * (container.scaleX ?? 1);
+          const visualHeight = (container.height ?? 0) * (container.scaleY ?? 1);
+          return {
+            ...container,
+            x: position.x - visualWidth / 2,
+            y: position.y - visualHeight / 2,
+          };
+        }
+      : (container: WithIdPlaceholders<ElementContainerConfig>) => isBackground
+          ? stageStore.fitToStage(container, { labelPadding: 0 })
+          : stageStore.fitToStage(container);
 
-      const sceneElement = SceneElementCanvasObjectAssetFactory(
-        ID_PLACEHOLDER,
-        asset,
-        tableStore.table.owner,
-        positioningFunction,
-      );
+    const sceneElement = SceneElementCanvasObjectAssetFactory(
+      ID_PLACEHOLDER,
+      asset,
+      tableStore.table.owner,
+      positioningFunction,
+    );
 
-      if (isBackground) {
-        sceneElement.asset.title = '';
-        sceneElement.asset.showTitle = false;
-      }
-
-      sceneElement.enabled = options?.enabled ?? false;
-      sceneElement.selectionGroup = options?.selectionGroup ?? SelectionGroups.HIDDEN;
-
-      const sceneElementsRef = collection(
-        $db,
-        'tables',
-        tableStore.table.id,
-        'scenes',
-        sceneId,
-        'elements',
-      ).withConverter(firestoreDataConverter<SceneElement>());
-
-      const docRef = doc(sceneElementsRef);
-      const element = replaceIdPlaceholder(sceneElement, docRef.id);
-
-      await setDoc(docRef, element);
-
-      return docRef.id;
-    } catch (error) {
-      const notificationStore = useNotificationStore();
-      notificationStore.error('Failed to add asset to the scene.');
-      console.error(error);
+    if (isBackground) {
+      sceneElement.asset.title = '';
+      sceneElement.asset.showTitle = false;
     }
+
+    sceneElement.enabled = options?.enabled ?? false;
+    sceneElement.selectionGroup = options?.selectionGroup ?? SelectionGroups.HIDDEN;
+
+    const sceneElementsRef = collection(
+      $db,
+      'tables',
+      tableStore.table.id,
+      'scenes',
+      sceneId,
+      'elements',
+    ).withConverter(firestoreDataConverter<SceneElement>());
+
+    const docRef = doc(sceneElementsRef);
+    const element = replaceIdPlaceholder(sceneElement, docRef.id);
+
+    await setDoc(docRef, element);
+    return docRef.id;
   };
 
   const addAsset = async (
@@ -170,7 +163,12 @@ export const useSceneStore = defineStore('scene', () => {
       return;
     }
 
-    return await addAssetToScene(scene.value.id, asset, position, options);
+    try {
+      return await addAssetToScene(scene.value.id, asset, position, options);
+    } catch (error) {
+      useNotificationStore().error('Failed to add asset to the scene.');
+      console.error(error);
+    }
   };
 
   const addText = async (

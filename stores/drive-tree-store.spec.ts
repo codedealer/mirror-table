@@ -1,12 +1,10 @@
 // @vitest-environment jsdom
+import { flushPromises } from '@vue/test-utils';
+import { createPinia, defineStore, disposePinia, setActivePinia, storeToRefs } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { computed, nextTick, proxyRefs, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { DataRetrievalStrategies, DriveMimeTypes } from '~/models/types';
-
-vi.mock('pinia', () => ({
-  defineStore: (_id: string, setup: () => unknown) => () => (globalThis as any).proxyRefs(setup()),
-  acceptHMRUpdate: () => () => {},
-}));
+import { useDriveTreeStore } from './drive-tree-store';
 
 const boundary = vi.hoisted(() => ({
   files: new Map<string, any>(),
@@ -44,262 +42,356 @@ vi.mock('~/models/DriveTreeNode', () => ({
   }),
 }));
 
-const folder = (id: string, name = id) => ({
+const folder = (id: string, name = id, parents: string[] = []) => ({
   id,
   name,
   mimeType: DriveMimeTypes.FOLDER,
   trashed: false,
-  parents: [],
+  parents,
+});
+const selectedFolder = (id: string, label = id) => ({
+  id,
+  label,
+  isFolder: true as const,
+  loaded: false,
+  loading: false,
+  disabled: false,
 });
 const profile = (driveFolderId: string, lastVisibleRootFolderId?: string) => ({
   settings: { driveFolderId, searchFolderId: '', lastVisibleRootFolderId },
 });
 
-let user: any;
-let activeProfile: any;
-let driveReady: any;
-let treeStore: any;
-let notificationStore: { error: ReturnType<typeof vi.fn> };
+let pinia: ReturnType<typeof createPinia> | undefined;
+let user: ReturnType<typeof ref<{ uid: string }>>;
+let activeProfile: ReturnType<typeof ref<ReturnType<typeof profile> | null>>;
+let driveReady: ReturnType<typeof ref<boolean>>;
+let treeStore: ReturnType<typeof useDriveTreeStore>;
 
-async function installStore(initialProfile = profile('workspace-a'), initialFiles: any[] = [], sentinelResult?: string) {
-  vi.resetModules();
+function installStore(
+  initialProfile = profile('workspace-a'),
+  initialFiles: any[] = [],
+  sentinelResult?: string,
+  beforeStart?: () => void,
+) {
+  if (pinia) {
+    disposePinia(pinia);
+  }
+  pinia = createPinia();
+  setActivePinia(pinia);
   boundary.files.clear();
   initialFiles.forEach(file => boundary.files.set(file.id, file));
-  boundary.getFile.mockReset();
-  boundary.listFilesInFolder.mockReset();
+  boundary.getFile.mockReset().mockImplementation(async (id: string) => ({ file: boundary.files.get(id) }));
+  boundary.listFilesInFolder.mockReset().mockResolvedValue([]);
   boundary.updateProfileSettings.mockReset().mockResolvedValue(undefined);
   boundary.error.mockReset();
   boundary.sentinel.mockReset().mockResolvedValue(sentinelResult);
   user = ref({ uid: 'user-a' });
-  activeProfile = ref(initialProfile);
+  activeProfile = ref<ReturnType<typeof profile> | null>(initialProfile);
   driveReady = ref(true);
-  notificationStore = { error: boundary.error };
-  const userStore = { user, profile: activeProfile, updateProfileSettings: boundary.updateProfileSettings };
-  const driveStore = { isReady: driveReady };
+  const useUserStore = defineStore('test-user', () => ({ user, profile: activeProfile, updateProfileSettings: boundary.updateProfileSettings }));
+  const useDriveStore = defineStore('test-drive', () => ({ isReady: driveReady }));
   const driveFileStore = {
     getFile: boundary.getFile,
     listFilesInFolder: boundary.listFilesInFolder,
   };
-  const stores = new Map<string, any>();
-  Object.assign(globalThis, {
+  for (const [key, value] of Object.entries({
     ref,
     computed,
     watch,
-    nextTick,
-    proxyRefs,
-    defineStore: (id: string, setup: () => unknown) => () => {
-      if (!stores.has(id)) {
-        stores.set(id, proxyRefs(setup() as any));
-      }
-      return stores.get(id);
-    },
-    acceptHMRUpdate: () => () => {},
-    storeToRefs: (store: any) => store,
-    useUserStore: () => userStore,
-    useDriveStore: () => driveStore,
+    storeToRefs,
+    useUserStore,
+    useDriveStore,
     useDriveFileStore: () => driveFileStore,
     useDriveSearchStore: () => ({ showSearchModal: false }),
-    useNotificationStore: () => notificationStore,
-    useTableImportImagesAsScenes: () => ({ importImagesAsAssets: vi.fn() }),
-    DriveMimeTypes,
-    DataRetrievalStrategies,
-    extractErrorMessage: (error: unknown) => error instanceof Error ? error.message : String(error),
-    PickerViewTemplates: { ALL: 'all' },
-    AppPropertiesTypes: { ASSET: 'asset' },
-    AssetPropertiesKinds: { TEXT: 'text' },
-    AssetPropertiesFactory: (value: unknown) => value,
-  });
-  boundary.getFile.mockImplementation(async (id: string) => ({ file: boundary.files.get(id) }));
-  boundary.listFilesInFolder.mockImplementation(async () => []);
-  const { useDriveTreeStore } = await import('./drive-tree-store');
+    useNotificationStore: () => ({ error: boundary.error }),
+  })) {
+    vi.stubGlobal(key, value);
+  }
+  beforeStart?.();
   treeStore = useDriveTreeStore();
 }
 
-async function settle() {
-  await nextTick();
-  await Promise.resolve();
-  await Promise.resolve();
-  await nextTick();
-}
+const settle = flushPromises;
 
 describe('drive tree visible-root persistence', () => {
-  beforeEach(async () => {
-    await installStore();
+  beforeEach(() => {
+    installStore();
   });
 
   afterEach(() => {
+    if (pinia) {
+      disposePinia(pinia);
+      pinia = undefined;
+    }
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it('initializes at workspace, persists an explicit folder selection, and does not change workspace setting', async () => {
-    boundary.listFilesInFolder.mockResolvedValue([]);
+  const child = (id: string) => ({ id, name: id, mimeType: 'text/plain' });
+  const childIds = () => treeStore.nodes.map(node => node.id);
+  const expectOnlyPreference = (id: string) => {
+    expect(boundary.updateProfileSettings.mock.calls).toEqual([[{ lastVisibleRootFolderId: id }]]);
+    expect(activeProfile.value?.settings.driveFolderId).toBe('workspace-a');
+  };
+
+  it('initializes at workspace and persists only an explicit folder selection', async () => {
     await settle();
     expect(treeStore.visibleRootNode.id).toBe('workspace-a');
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
 
-    const selected = { id: 'folder-a', label: 'Folder A', isFolder: true, disabled: false };
-    await treeStore.setVisibleRootFolder(selected);
+    await treeStore.setVisibleRootFolder(selectedFolder('folder-a'));
 
     expect(treeStore.visibleRootNode.id).toBe('folder-a');
-    expect(boundary.updateProfileSettings).toHaveBeenCalledWith({ lastVisibleRootFolderId: 'folder-a' });
-    expect(activeProfile.value.settings.driveFolderId).toBe('workspace-a');
+    expectOnlyPreference('folder-a');
   });
 
-  it('persists an explicit reset as the last visible workspace root', async () => {
-    boundary.listFilesInFolder.mockResolvedValue([]);
-    await settle();
-    await treeStore.setVisibleRootFolder({ id: 'other-folder', label: 'Other', isFolder: true, disabled: false });
-    boundary.updateProfileSettings.mockClear();
+  it.each(['resolves', 'rejects'])('keeps selection B when saved-folder lookup A %s late', async (outcome) => {
+    const lookup = Promise.withResolvers<{ file: ReturnType<typeof folder> }>();
+    installStore(profile('workspace-a', 'restore-a'), [], undefined, () => {
+      boundary.getFile.mockReturnValueOnce(lookup.promise);
+      boundary.listFilesInFolder.mockImplementation(async (id: string) => [child(`${id}-child`)]);
+    });
 
+    await treeStore.setVisibleRootFolder(selectedFolder('folder-b'));
+    if (outcome === 'resolves') {
+      lookup.resolve({ file: folder('restore-a') });
+    } else {
+      lookup.reject(new Error('saved folder not available'));
+    }
+    await settle();
+
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'folder-b', loading: false });
+    expect(childIds()).toEqual(['folder-b-child']);
+    expectOnlyPreference('folder-b');
+    expect(boundary.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps an explicit reset made while the saved folder is being retrieved', async () => {
+    const lookup = Promise.withResolvers<{ file: ReturnType<typeof folder> }>();
+    installStore(profile('workspace-a', 'restore-a'), [], undefined, () => {
+      boundary.getFile.mockReturnValueOnce(lookup.promise);
+    });
+
+    expect(await treeStore.resetVisibleRootFolder()).toBe(true);
+    lookup.resolve({ file: folder('restore-a') });
+    await settle();
+
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'workspace-a', loaded: true });
+    expectOnlyPreference('workspace-a');
+    expect(boundary.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['saved folder', 'workspace fallback'])('ignores a late child-load failure from the %s while B loads', async (which) => {
+    const oldChildren = Promise.withResolvers<ReturnType<typeof child>[]>();
+    const newChildren = Promise.withResolvers<ReturnType<typeof child>[]>();
+    const savedFolder = which === 'saved folder' ? [folder('restore-a')] : [];
+    const oldRoot = savedFolder.length ? 'restore-a' : 'workspace-a';
+    installStore(profile('workspace-a', 'restore-a'), savedFolder, undefined, () => {
+      boundary.listFilesInFolder.mockImplementation((id: string) => id === oldRoot ? oldChildren.promise : newChildren.promise);
+    });
+    await settle();
+    expect(treeStore.visibleRootNode).toMatchObject({ id: oldRoot, loading: true });
+
+    const selection = treeStore.setVisibleRootFolder(selectedFolder('folder-b'));
+    oldChildren.reject(new Error('old folder contents unavailable'));
+    await settle();
+
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'folder-b', loading: true });
+    expect(childIds()).toEqual([]);
+    expect(boundary.error).not.toHaveBeenCalled();
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+
+    newChildren.resolve([child('b-child')]);
+    expect(await selection).toBe(true);
+    expect(childIds()).toEqual(['b-child']);
+    expectOnlyPreference('folder-b');
+  });
+
+  it.each(['cache lookup', 'parent lookup'])('ignores a late parent navigation from the %s after a reset', async (stage) => {
+    const parent = folder('drive-root');
+    const current = { ...folder('restore-a'), parents: [parent.id] };
+    installStore(profile('workspace-a', current.id), [parent, current]);
+    await settle();
+    const lookup = Promise.withResolvers<{ file: ReturnType<typeof folder> }>();
+    boundary.getFile.mockImplementation((id: string, strategy?: string) => {
+      if ((stage === 'cache lookup' && strategy === DataRetrievalStrategies.CACHE_ONLY)
+        || (stage === 'parent lookup' && id === parent.id)) {
+        return lookup.promise;
+      }
+      return Promise.resolve({ file: boundary.files.get(id) });
+    });
+
+    const pendingParent = treeStore.setVisibleRootToParent();
+    await settle();
+    expect(treeStore.visibleRootNode).toMatchObject({ id: current.id, loading: true });
     await treeStore.resetVisibleRootFolder();
+    if (stage === 'cache lookup') {
+      lookup.resolve({ file: current });
+    } else {
+      lookup.reject(new Error('parent lookup failed'));
+    }
 
-    expect(treeStore.visibleRootNode.id).toBe('workspace-a');
-    expect(boundary.updateProfileSettings).toHaveBeenCalledWith({ lastVisibleRootFolderId: 'workspace-a' });
-    expect(activeProfile.value.settings.driveFolderId).toBe('workspace-a');
+    expect(await pendingParent).toBe(false);
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'workspace-a', loading: false });
+    expectOnlyPreference('workspace-a');
+    expect(boundary.error).not.toHaveBeenCalled();
   });
 
-  it('restores a saved accessible folder and loads its children without persisting restoration', async () => {
-    await installStore(profile('workspace-a', 'saved-folder'), [folder('saved-folder', 'Saved')]);
-    boundary.listFilesInFolder.mockImplementation(async (id: string) => id === 'saved-folder' ? [{ id: 'child', name: 'Child', mimeType: 'text/plain' }] : []);
+  it('does not let a stale listing change the tree or loading during a parent lookup on the same root', async () => {
+    const parent = folder('drive-root');
+    const current = { ...folder('restore-a'), parents: [parent.id] };
+    const listing = Promise.withResolvers<ReturnType<typeof child>[]>();
+    installStore(profile('workspace-a', current.id), [parent, current], undefined, () => {
+      boundary.listFilesInFolder.mockReturnValueOnce(listing.promise);
+    });
+    await settle();
+    const lookup = Promise.withResolvers<{ file: ReturnType<typeof folder> }>();
+    boundary.getFile.mockReturnValueOnce(lookup.promise);
+    const pendingParent = treeStore.setVisibleRootToParent();
+
+    listing.resolve([child('stale-child')]);
+    await settle();
+    expect(treeStore.visibleRootNode).toMatchObject({ id: current.id, loading: true });
+    expect(childIds()).toEqual([]);
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+
+    boundary.listFilesInFolder.mockResolvedValueOnce([child('parent-child')]);
+    lookup.resolve({ file: current });
+    expect(await pendingParent).toBe(true);
+    expect(treeStore.visibleRootNode).toMatchObject({ id: parent.id, loading: false });
+    expect(childIds()).toEqual(['parent-child']);
+    expectOnlyPreference(parent.id);
+  });
+
+  it('does not let refreshing children supersede a pending explicit selection', async () => {
+    const listing = Promise.withResolvers<ReturnType<typeof child>[]>();
+    boundary.listFilesInFolder.mockReturnValueOnce(listing.promise);
+    const selection = treeStore.setVisibleRootFolder(selectedFolder('folder-b'));
+    await settle();
+    boundary.listFilesInFolder.mockResolvedValueOnce([child('refreshed')]);
+    expect(await treeStore.refreshVisibleRootFolder()).toBe(true);
+    expect(childIds()).toEqual(['refreshed']);
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+
+    listing.resolve([child('selected')]);
+    expect(await selection).toBe(true);
+    expectOnlyPreference('folder-b');
+  });
+
+  it('restores a saved folder and its children without persisting or notifying', async () => {
+    installStore(profile('workspace-a', 'saved-folder'), [folder('saved-folder')], undefined, () => {
+      boundary.listFilesInFolder.mockResolvedValueOnce([child('saved-child')]);
+    });
     await settle();
 
-    expect(treeStore.visibleRootNode.id).toBe('saved-folder');
-    expect(treeStore.visibleRootNode.children.map((child: any) => child.id)).toEqual(['child']);
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'saved-folder', loading: false });
+    expect(childIds()).toEqual(['saved-child']);
     expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
-    expect(activeProfile.value.settings.driveFolderId).toBe('workspace-a');
+    expect(boundary.error).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['missing', undefined],
-    ['trashed', { ...folder('saved-folder'), trashed: true }],
-    ['non-folder', { ...folder('saved-folder'), mimeType: 'text/plain' }],
-  ])('falls back to workspace for a %s saved preference without overwriting it', async (_label, saved) => {
-    await installStore(profile('workspace-a', 'saved-folder'), saved ? [saved] : []);
-    boundary.listFilesInFolder.mockResolvedValue([]);
-    boundary.listFilesInFolder.mockResolvedValue([]);
+  it.each(['missing', 'trashed', 'non-folder', 'lookup failure', 'listing failure'])('silently falls back for a %s saved folder', async (reason) => {
+    const saved = folder('saved-folder');
+    const filesByReason = {
+      'trashed': [{ ...saved, trashed: true }],
+      'non-folder': [child(saved.id)],
+      'listing failure': [saved],
+    };
+    installStore(profile('workspace-a', saved.id), filesByReason[reason as keyof typeof filesByReason] ?? [], undefined, () => {
+      if (reason === 'lookup failure') {
+        boundary.getFile.mockRejectedValueOnce(new Error('saved lookup failed'));
+      } else if (reason === 'listing failure') {
+        boundary.listFilesInFolder.mockRejectedValueOnce(new Error('saved listing failed'));
+      }
+    });
     await settle();
 
-    expect(treeStore.visibleRootNode.id).toBe('workspace-a');
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'workspace-a', loaded: true });
+    expect(activeProfile.value?.settings.lastVisibleRootFolderId).toBe(saved.id);
     expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+    expect(boundary.error).not.toHaveBeenCalled();
   });
 
-  it('keeps an explicit selection visible and reports failure to persist it', async () => {
-    boundary.listFilesInFolder.mockResolvedValue([]);
+  it('does not open workspace provisioning or notify if both the saved folder and its fallback are unavailable', async () => {
+    installStore(profile('workspace-a', 'missing'), [], undefined, () => {
+      boundary.listFilesInFolder.mockRejectedValueOnce(new Error('workspace unavailable'));
+    });
+    await settle();
+
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'workspace-a', loaded: false, loading: false });
+    expect(boundary.sentinel).not.toHaveBeenCalled();
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+    expect(boundary.error).not.toHaveBeenCalled();
+  });
+
+  it('reports an explicit listing failure without persisting the unloaded folder', async () => {
+    await settle();
+    boundary.listFilesInFolder.mockRejectedValueOnce(new Error('listing failed'));
+
+    expect(await treeStore.setVisibleRootFolder(selectedFolder('folder-a'))).toBe(false);
+
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'folder-a', loaded: false, loading: false });
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+    expect(boundary.error.mock.calls).toEqual([['listing failed']]);
+  });
+
+  it('keeps an explicit selection visible and reports a current preference failure', async () => {
     await settle();
     boundary.updateProfileSettings.mockRejectedValueOnce(new Error('save failed'));
 
-    const result = await treeStore.setVisibleRootFolder({ id: 'folder-a', label: 'Folder A', isFolder: true, disabled: false });
+    expect(await treeStore.setVisibleRootFolder(selectedFolder('folder-a'))).toBe(true);
 
-    expect(result).toBe(true);
-    expect(treeStore.visibleRootNode.id).toBe('folder-a');
-    expect(boundary.error).toHaveBeenCalledWith('save failed');
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'folder-a', loaded: true, loading: false });
+    expectOnlyPreference('folder-a');
+    expect(boundary.error.mock.calls).toEqual([['save failed']]);
   });
 
-  it('falls back to workspace when loading a saved folder fails', async () => {
-    await installStore(profile('workspace-a', 'saved-folder'), [folder('saved-folder')]);
-    boundary.listFilesInFolder.mockImplementation(async (id: string) => {
-      if (id === 'saved-folder') {
-        throw new Error('folder contents unavailable');
-      }
-      return [];
-    });
-
+  it('ignores a preference failure after a newer choice has loaded', async () => {
+    const write = Promise.withResolvers<void>();
+    boundary.updateProfileSettings.mockReturnValueOnce(write.promise);
+    const previous = treeStore.setVisibleRootFolder(selectedFolder('folder-a'));
     await settle();
+    expectOnlyPreference('folder-a');
+    await treeStore.setVisibleRootFolder(selectedFolder('folder-b'));
+    write.reject(new Error('old preference write failed'));
+    await previous;
 
-    expect(treeStore.visibleRootNode.id).toBe('workspace-a');
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'folder-b', loaded: true });
+    expect(boundary.updateProfileSettings.mock.calls).toEqual([
+      [{ lastVisibleRootFolderId: 'folder-a' }],
+      [{ lastVisibleRootFolderId: 'folder-b' }],
+    ]);
     expect(boundary.error).not.toHaveBeenCalled();
-    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
-  });
-
-  it('loads the parent folder contents when navigating up from the visible root', async () => {
-    const parent = folder('drive-root', 'Drive');
-    const current = { ...folder('workspace-a', 'Workspace'), parents: ['drive-root'] };
-    await installStore(profile('workspace-a'), [parent, current]);
-    boundary.listFilesInFolder.mockImplementation(async (id: string) => (
-      id === 'drive-root' ? [{ id: 'parent-child', name: 'Parent child', mimeType: 'text/plain' }] : []
-    ));
-    await settle();
-
-    const result = await treeStore.setVisibleRootToParent();
-
-    expect(result).toBe(true);
-    expect(treeStore.visibleRootNode.id).toBe('drive-root');
-    expect(treeStore.visibleRootNode.children.map((child: any) => child.id)).toEqual(['parent-child']);
-    expect(boundary.listFilesInFolder).toHaveBeenCalledWith('drive-root');
-  });
-
-  it('switches profiles to the new user root and does not show the prior user root', async () => {
-    boundary.listFilesInFolder.mockResolvedValue([]);
-    await installStore(profile('workspace-a', 'user-a-root'), [folder('user-a-root')]);
-    boundary.files.set('user-b-root', folder('user-b-root'));
-    await settle();
-    expect(treeStore.visibleRootNode.id).toBe('user-a-root');
-
-    activeProfile.value = null;
-    user.value = { uid: 'user-b' };
-    activeProfile.value = profile('workspace-b', 'user-b-root');
-    await settle();
-
-    expect(treeStore.visibleRootNode.id).toBe('user-b-root');
-    expect(treeStore.visibleRootNode.id).not.toBe('user-a-root');
   });
 
   it('does not let a pending navigation from the prior user change or persist the new user root', async () => {
-    await installStore();
-    boundary.listFilesInFolder.mockResolvedValue([]);
+    const listing = Promise.withResolvers<ReturnType<typeof child>[]>();
     await settle();
-
-    let resolveAChildren!: (files: any[]) => void;
-    boundary.listFilesInFolder.mockImplementation((id: string) => {
-      if (id === 'folder-a') {
-        return new Promise((resolve) => {
-          resolveAChildren = resolve;
-        });
-      }
-      return Promise.resolve([]);
-    });
-
-    const pendingNavigation = treeStore.setVisibleRootFolder({
-      id: 'folder-a',
-      label: 'Folder A',
-      isFolder: true,
-      disabled: false,
-    });
+    boundary.listFilesInFolder.mockReturnValueOnce(listing.promise);
+    const pendingNavigation = treeStore.setVisibleRootFolder(selectedFolder('folder-a'));
     await settle();
-    expect(treeStore.visibleRootNode.id).toBe('folder-a');
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'folder-a', loading: true });
 
     boundary.files.set('user-b-root', folder('user-b-root'));
     activeProfile.value = null;
     user.value = { uid: 'user-b' };
     activeProfile.value = profile('workspace-b', 'user-b-root');
     await settle();
-    expect(treeStore.visibleRootNode.id).toBe('user-b-root');
+    listing.resolve([child('user-a-child')]);
 
-    resolveAChildren([]);
-    await pendingNavigation;
-
-    expect(treeStore.visibleRootNode.id).toBe('user-b-root');
+    expect(await pendingNavigation).toBe(false);
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'user-b-root', loading: false });
+    expect(childIds()).toEqual([]);
     expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
-  });
-
-  it('loads workspace fallback when retrieving a saved preference fails without an extra error notification', async () => {
-    await installStore(profile('workspace-a', 'unavailable'));
-    boundary.getFile.mockRejectedValueOnce(new Error('permission denied'));
-    boundary.listFilesInFolder.mockResolvedValue([]);
-
-    await settle();
-
-    expect(treeStore.visibleRootNode.id).toBe('workspace-a');
-    expect(boundary.listFilesInFolder).toHaveBeenCalledWith('workspace-a');
     expect(boundary.error).not.toHaveBeenCalled();
-    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
   });
-  it('uses the newly created workspace ID before the profile snapshot arrives', async () => {
-    await installStore(profile(''), [], 'workspace-created');
-    boundary.listFilesInFolder.mockResolvedValue([]);
 
+  it('uses the newly created workspace ID before the profile snapshot arrives', async () => {
+    installStore(profile(''), [], 'workspace-created');
     await settle();
 
-    expect(treeStore.visibleRootNode.id).toBe('workspace-created');
-    expect(boundary.listFilesInFolder).toHaveBeenCalledWith('workspace-created');
+    expect(treeStore.visibleRootNode).toMatchObject({ id: 'workspace-created', loaded: true });
+    expect(boundary.updateProfileSettings).not.toHaveBeenCalled();
+    expect(boundary.error).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,9 @@
 import type { DriveAsset, DriveFile, DriveTreeNode, TreeNode } from '~/models/types';
 import { AssetPropertiesFactory } from '~/models/AssetProperties';
 import { PreviewPropertiesFactory } from '~/models/PreviewProprerties';
-import { AppPropertiesTypes, AssetPropertiesKinds, DataRetrievalStrategies, DriveFileExtensions, DriveMimeTypes, isObject, PickerViewTemplates, SelectionGroups } from '~/models/types';
+import { AppPropertiesTypes, AssetPropertiesKinds, DataRetrievalStrategies, DriveFileExtensions, DriveMimeTypes, PickerViewTemplates, SelectionGroups } from '~/models/types';
 import { stripFileExtension } from '~/utils';
-import { uploadRawMedia } from '~/utils/driveOps';
+import { deleteFile, uploadRawMedia } from '~/utils/driveOps';
 import { extractErrorMessage } from '~/utils/extractErrorMessage';
 
 export interface ImportImageFilesAsAssetsResult {
@@ -47,12 +47,12 @@ export const uploadImageFileToDrive = async (
   return driveImage;
 };
 
-export const createImageAssetFromDriveImage = async (
+const createImageAssetFile = async (
   image: DriveFile,
   kind: AssetPropertiesKind,
   parentFolderId: string,
   assetTitle?: string,
-): Promise<DriveAsset> => {
+) => {
   if (!image.imageMediaMetadata) {
     throw new Error('Image does not have image metadata');
   }
@@ -86,14 +86,25 @@ export const createImageAssetFromDriveImage = async (
   if (!assetFileId) {
     throw new Error(`Failed to create asset file "${fileName}"`);
   }
+  return assetFileId;
+};
 
-  const { file: assetFile } = await driveFileStore.getFile(assetFileId, DataRetrievalStrategies.SOURCE);
-
-  if (!assetFile || !assetFile.appProperties) {
-    throw new Error(`Failed to load asset file after creating "${fileName}"`);
+const loadCreatedImageAsset = async (id: string, label: string): Promise<DriveAsset> => {
+  const { file, error } = await useDriveFileStore().getFile(id, DataRetrievalStrategies.SOURCE);
+  if (!file?.appProperties) {
+    throw new Error(`Failed to load asset file after creating "${label}"${error ? `: ${extractErrorMessage(error)}` : ''}`);
   }
+  return file as DriveAsset;
+};
 
-  return assetFile as DriveAsset;
+export const createImageAssetFromDriveImage = async (
+  image: DriveFile,
+  kind: AssetPropertiesKind,
+  parentFolderId: string,
+  assetTitle?: string,
+): Promise<DriveAsset> => {
+  const id = await createImageAssetFile(image, kind, parentFolderId, assetTitle);
+  return loadCreatedImageAsset(id, assetTitle ?? image.name);
 };
 
 export const importImageFilesAsAssets = async (
@@ -182,14 +193,6 @@ export const useTableImportImagesAsScenes = () => {
   const loadImages = async (imageIds: string[]) => {
     const { files } = await driveFileStore.getFiles(imageIds);
     return files.filter((file): file is DriveFile => !!file && !!file.imageMediaMetadata);
-  };
-
-  const getSceneIdFromError = (error: unknown) => {
-    if (!isObject(error) || typeof error.sceneId !== 'string') {
-      return;
-    }
-
-    return error.sceneId;
   };
 
   const importImagesAsAssets = async (
@@ -291,32 +294,43 @@ export const useTableImportImagesAsScenes = () => {
 
       tableExplorerStore.setNodeLoading(parentNode, true);
 
-      const images = await loadImages(pickedImageIds);
-      if (!images.length) {
-        notificationStore.error('No valid images to import');
-        return false;
-      }
-
+      const { files, errors } = await driveFileStore.getFiles(pickedImageIds);
+      const filesById = new Map(files.map(file => [file.id, file]));
       let successCount = 0;
       let failureCount = 0;
+      let reloadAlreadyReported = false;
       const assetFolderId = driveTreeStore.visibleRootNode.id || workspaceFolderId;
 
-      for (const image of images) {
+      for (const imageId of new Set(pickedImageIds)) {
+        const image = filesById.get(imageId);
+        if (!image?.imageMediaMetadata) {
+          failureCount++;
+          const detail = errors[imageId];
+          notificationStore.error(`Could not load image "${image?.name ?? imageId}": ${detail ? extractErrorMessage(detail) : 'Image unavailable'}`);
+          continue;
+        }
+
         const sceneTitle = stripFileExtension(image.name) || image.name || 'Untitled';
-        let createdSceneId: string | undefined;
-        let createdAsset: DriveAsset | undefined;
+        let sceneId: string | undefined;
+        let assetId: string | undefined;
+        let asset: DriveAsset | undefined;
 
         try {
-          createdSceneId = await tableExplorerStore.saveScene(sceneTitle, parentNode, undefined, categoryPath);
-
-          if (!createdSceneId) {
-            throw new Error(`Failed to create scene "${sceneTitle}"`);
+          const outcome = await tableExplorerStore.saveScene(sceneTitle, parentNode, undefined, categoryPath);
+          const listingFailed = outcome.status === 'reload-required' && outcome.phase === 'listing';
+          if (outcome.status !== 'saved' && !listingFailed) {
+            // The explorer reported the failure and owns any cleanup at this stage.
+            failureCount++;
+            continue;
           }
+          reloadAlreadyReported ||= listingFailed;
+          sceneId = outcome.id;
 
-          // title is empty because the asset is meant to be a background
-          createdAsset = await createImageAssetFromDriveImage(image, AssetPropertiesKinds.IMAGE, assetFolderId);
+          // Track the Drive ID before read-back so an unreadable asset can still be cleaned up.
+          assetId = await createImageAssetFile(image, AssetPropertiesKinds.IMAGE, assetFolderId);
+          asset = await loadCreatedImageAsset(assetId, image.name);
 
-          const sceneElementId = await sceneStore.addAssetToScene(createdSceneId, createdAsset, undefined, {
+          const sceneElementId = await sceneStore.addAssetToScene(sceneId, asset, undefined, {
             enabled: true,
             selectionGroup: SelectionGroups.BACKGROUND,
           });
@@ -327,46 +341,51 @@ export const useTableImportImagesAsScenes = () => {
 
           successCount++;
         } catch (error) {
-          const sceneIdFromError = createdSceneId ?? getSceneIdFromError(error);
-
-          if (createdAsset) {
-            try {
-              await driveFileStore.removeFile(createdAsset.id);
-            } catch (cleanupError) {
-              notificationStore.error(
-                `Failed to clean up imported asset "${image.name}": ${extractErrorMessage(cleanupError)}`,
-              );
-            }
-          }
-
-          if (sceneIdFromError) {
-            try {
-              await tableExplorerStore.trashSceneById(sceneIdFromError, true);
-            } catch (cleanupError) {
-              notificationStore.error(
-                `Failed to clean up imported scene "${sceneTitle}": ${extractErrorMessage(cleanupError)}`,
-              );
-            }
-          }
-
           failureCount++;
           notificationStore.error(`Failed to import "${image.name}": ${extractErrorMessage(error)}`);
+
+          if (sceneId) {
+            try {
+              await tableExplorerStore.trashSceneById(sceneId, true);
+            } catch (cleanupError) {
+              notificationStore.error(
+                `Could not clean up imported scene "${sceneTitle}" (${sceneId}), which may still exist. Use Reload in the Table Explorer to check: ${extractErrorMessage(cleanupError)}`,
+              );
+            }
+          }
+
+          if (assetId) {
+            try {
+              if (asset) {
+                await driveFileStore.removeFile(assetId);
+              } else {
+                // removeFile requires readable metadata; the new image asset has no sync hooks to run.
+                await deleteFile(assetId, false);
+              }
+            } catch (cleanupError) {
+              notificationStore.error(
+                `Could not clean up imported asset for "${image.name}" (${assetId}), which may still exist: ${extractErrorMessage(cleanupError)}`,
+              );
+            }
+          }
         }
       }
 
-      if (successCount > 0) {
-        await tableExplorerStore.loadChildren(parentNode);
-        await driveTreeStore.refreshVisibleRootFolder({ onlyIfFolderId: assetFolderId });
-        notificationStore.success(
-          failureCount > 0
-            ? `Imported ${successCount} scene(s), ${failureCount} failed`
-            : `Successfully imported ${successCount} scene(s)`,
-        );
-
-        return true;
+      if (!successCount) {
+        notificationStore.error(`Imported 0 scene(s), ${failureCount} failed`);
+        return false;
       }
 
-      return false;
+      if (!await tableExplorerStore.loadChildren(parentNode, false) && !reloadAlreadyReported) {
+        notificationStore.error('Imported scenes were saved, but their category could not be refreshed. Use Reload in the Table Explorer to update the tree.');
+      }
+      await driveTreeStore.refreshVisibleRootFolder({ onlyIfFolderId: assetFolderId });
+      notificationStore.success(
+        failureCount > 0
+          ? `Imported ${successCount} scene(s), ${failureCount} failed`
+          : `Successfully imported ${successCount} scene(s)`,
+      );
+      return true;
     } catch (error) {
       notificationStore.error(extractErrorMessage(error));
       return false;

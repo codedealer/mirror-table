@@ -1,7 +1,7 @@
 import type {
   CollectionReference,
   DocumentData,
-  Query,
+  DocumentReference,
   WithFieldValue,
 } from 'firebase/firestore';
 import type { Category, Scene, TreeNode } from '~/models/types';
@@ -19,6 +19,12 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+
+type ReloadPhase = 'read-back' | 'reconciliation' | 'listing';
+type SaveOutcome =
+  | { status: 'rejected' }
+  | { status: 'saved' | 'compensated' | 'cleanup-failed'; id: string }
+  | { status: 'reload-required'; id: string; phase: ReloadPhase };
 
 export const useTableExplorerStore = defineStore('table-explorer', () => {
   const tableStore = useTableStore();
@@ -90,63 +96,52 @@ export const useTableExplorerStore = defineStore('table-explorer', () => {
     });
   };
 
-  const tryExecuteQuery = async <T extends Scene | Category>(query: Query<T>) => {
-    try {
-      const snapshot = await getDocs(query);
-      return snapshot.docs.map(doc => doc.data());
-    } catch (error) {
-      console.error(error);
-      const notificationStore = useNotificationStore();
-      notificationStore.error(extractErrorMessage(error));
-      return null;
-    }
-  };
-
-  const loadChildren = async (node: TreeNode) => {
+  const loadChildren = async (node: TreeNode, notifyOnError = true) => {
     setNodeLoading(node, true);
 
-    const categoriesQuery = query(
-      categoriesRef.value!,
-      where('parentId', '==', node.id),
-      where('deleted', '==', false),
-      orderBy('createdAt', 'asc'),
-      limit(50),
-    );
-    const scenesQuery = query(
-      scenesRef.value!,
-      where('categoryId', '==', node.id),
-      where('deleted', '==', false),
-      orderBy('createdAt', 'asc'),
-      limit(50),
-    );
+    try {
+      const categoriesQuery = query(
+        categoriesRef.value!,
+        where('parentId', '==', node.id),
+        where('deleted', '==', false),
+        orderBy('createdAt', 'asc'),
+        limit(50),
+      );
+      const scenesQuery = query(
+        scenesRef.value!,
+        where('categoryId', '==', node.id),
+        where('deleted', '==', false),
+        orderBy('createdAt', 'asc'),
+        limit(50),
+      );
 
-    const childCategories = await tryExecuteQuery<Category>(categoriesQuery);
-    const childScenes = await tryExecuteQuery<Scene>(scenesQuery);
+      const { docs: childCategories } = await getDocs(categoriesQuery);
+      const { docs: childScenes } = await getDocs(scenesQuery);
+      const newNodes = [
+        ...childCategories.map((doc) => {
+          const category = doc.data();
+          categories.value[category.id] = category;
+          return ExplorerTreeNodeFactory(category);
+        }),
+        ...childScenes.map((doc) => {
+          const scene = doc.data();
+          scenes.value[scene.id] = scene;
+          return ExplorerTreeNodeFactory(scene);
+        }),
+      ];
 
-    if (childCategories === null || childScenes === null) {
-      setNodeLoading(node, false);
+      node.children = reconcileNodes(node.children, newNodes);
+      node.loaded = true;
+      return true;
+    } catch (error) {
+      console.error(error);
+      if (notifyOnError) {
+        useNotificationStore().error(extractErrorMessage(error));
+      }
       return false;
+    } finally {
+      setNodeLoading(node, false);
     }
-
-    // save to cache
-    childCategories.forEach((category) => {
-      categories.value[category.id] = category;
-    });
-    childScenes.forEach((scene) => {
-      scenes.value[scene.id] = scene;
-    });
-
-    const newNodes = [
-      ...childCategories.map(category => ExplorerTreeNodeFactory(category)),
-      ...childScenes.map(scene => ExplorerTreeNodeFactory(scene)),
-    ];
-
-    node.children = reconcileNodes(node.children, newNodes);
-    node.loaded = true;
-
-    setNodeLoading(node, false);
-
-    return true;
   };
 
   watchEffect(() => {
@@ -214,75 +209,82 @@ export const useTableExplorerStore = defineStore('table-explorer', () => {
     return loadItem<Category>(id, categoriesRef.value);
   };
 
-  const saveCategory = async (title: string, parent: TreeNode, id?: string) => {
-    if (!tableStore.table) {
-      return;
+  const reportFailure = (message: string, error: unknown) => {
+    console.error(error);
+    useNotificationStore().error(`${message}: ${extractErrorMessage(error)}`);
+  };
+
+  const requireReload = (label: string, id: string, phase: ReloadPhase): SaveOutcome => {
+    const reason = {
+      'read-back': 'it could not be read back',
+      'reconciliation': 'the rename could not be reflected in the tree',
+      'listing': 'its category could not be refreshed',
+    }[phase];
+    useNotificationStore().error(`${label} was saved, but ${reason}. Use Reload in the Table Explorer to update the tree.`);
+    return { status: 'reload-required', id, phase };
+  };
+
+  const revealCreatedItem = async (label: string, id: string, parent: TreeNode): Promise<SaveOutcome> => {
+    if (!await loadChildren(parent, false)) {
+      return requireReload(label, id, 'listing');
     }
 
-    const _categoryRef = id
-      ? doc($db, 'tables', tableStore.table.id, 'categories', id)
-      : doc(collection($db, 'tables', tableStore.table.id, 'categories'));
+    setCategoryOpen(parent.id, true);
+    return { status: 'saved', id };
+  };
 
-    const categoryRef = _categoryRef.withConverter(firestoreDataConverter<Category>());
-
-    const category: WithFieldValue<Category> = {
-      id: categoryRef.id,
-      tableId: tableStore.table.id,
-      title,
-      parentId: parent.id,
-      owner: tableStore.table.owner,
-      createdAt: serverTimestamp(),
-      deletable: true,
-      deleted: false,
-    };
+  const saveCategory = async (title: string, target: TreeNode, id?: string): Promise<SaveOutcome> => {
+    const label = `Category "${title}"`;
+    const table = tableStore.table;
+    let categoryRef: DocumentReference<Category>;
 
     try {
-      if (!id) {
-        await setDoc(categoryRef, category);
+      if (!table || !categoriesRef.value) {
+        throw new Error('Table not loaded');
+      }
+
+      categoryRef = id ? doc(categoriesRef.value, id) : doc(categoriesRef.value);
+      if (id) {
+        await updateDoc(categoryRef, { title });
       } else {
-        await updateDoc(categoryRef, {
+        await setDoc(categoryRef, {
+          id: categoryRef.id,
+          tableId: table.id,
           title,
+          parentId: target.id,
+          owner: table.owner,
+          createdAt: serverTimestamp(),
+          deletable: true,
+          deleted: false,
         });
-
-        // update the node
-        const { item } = useExplorerItem(toRef(() => parent));
-
-        if (!item.value) {
-          throw new Error('Category not found after update');
-        }
-
-        item.value.title = title;
-
-        return;
       }
     } catch (error) {
-      console.error(error);
-      const notificationStore = useNotificationStore();
-      notificationStore.error(extractErrorMessage(error));
-      return;
+      reportFailure(`Could not save ${label}`, error);
+      return { status: 'rejected' };
     }
 
-    // update the cache
-    let newCategory: Category | undefined;
-    try {
-      newCategory = await loadCategory(categoryRef.id);
+    if (id) {
+      const category = categories.value[id];
+      if (!category || target.id !== id) {
+        return requireReload(label, id, 'reconciliation');
+      }
+      category.title = title;
+      target.label = title;
+      return { status: 'saved', id };
+    }
 
-      if (!newCategory) {
+    try {
+      const category = (await getDoc(categoryRef)).data();
+      if (!category) {
         throw new Error('Category not found after saving');
       }
-
-      categories.value[newCategory.id] = newCategory;
+      categories.value[category.id] = category;
     } catch (error) {
       console.error(error);
-      const notificationStore = useNotificationStore();
-      notificationStore.error(extractErrorMessage(error));
-      return;
+      return requireReload(label, categoryRef.id, 'read-back');
     }
 
-    // Refresh and unfold the parent folder so newly-created children are visible.
-    if (await loadChildren(parent)) {
-      setCategoryOpen(parent.id, true);
-    }
+    return revealCreatedItem(label, categoryRef.id, target);
   };
 
   const loadScene = (id: string) => {
@@ -293,65 +295,47 @@ export const useTableExplorerStore = defineStore('table-explorer', () => {
     return loadItem<Scene>(id, scenesRef.value);
   };
 
+  const setSceneDeleted = async (sceneRef: DocumentReference<Scene>, value: boolean) => {
+    await updateDoc(sceneRef, { deleted: value });
+    const scene = scenes.value[sceneRef.id];
+    if (scene) {
+      scene.deleted = value;
+    }
+  };
+
   const trashSceneById = async (sceneId: string, value: boolean) => {
     if (!scenesRef.value) {
       throw new Error('Loading scene when firestore is not ready');
     }
-
-    const docRef = doc(scenesRef.value, sceneId);
-
-    try {
-      await updateDoc(docRef, {
-        deleted: value,
-      });
-    } catch (e) {
-      console.error(e);
-      const notificationStore = useNotificationStore();
-      notificationStore.error(extractErrorMessage(e));
-      return;
-    }
-
-    if (sceneId in scenes.value) {
-      scenes.value[sceneId].deleted = value;
-    }
+    await setSceneDeleted(doc(scenesRef.value, sceneId), value);
   };
 
-  /**
-   * Save a scene to firestore.
-   * @param title new title for a scene
-   * @param parent the node that initiated the save (can be category or scene)
-   * @param id this is the same as parent.id
-   * @param categoryPath array of category IDs from root to parent
-   */
-  const saveScene = async (title: string, parent: TreeNode, id?: string, categoryPath?: string[]) => {
-    if (!tableStore.table) {
-      return;
-    }
-
-    if (!id && !parent.children) {
-      parent.children = [];
-    }
-
-    const _sceneRef = id
-      ? doc($db, 'tables', tableStore.table.id, 'scenes', id)
-      : doc(collection($db, 'tables', tableStore.table.id, 'scenes'));
-
-    const sceneRef = _sceneRef.withConverter(firestoreDataConverter<Scene>());
-    const sceneId = sceneRef.id;
+  // For a creation, target and categoryPath describe the destination. For a rename, target is the scene.
+  const saveScene = async (title: string, target: TreeNode, id?: string, categoryPath?: string[]): Promise<SaveOutcome> => {
+    const label = `Scene "${title}"`;
+    const table = tableStore.table;
+    let sceneRef: DocumentReference<Scene>;
 
     try {
-      if (!id) {
-        if (!categoryPath) {
+      if (!table || !scenesRef.value) {
+        throw new Error('Table not loaded');
+      }
+
+      sceneRef = id ? doc(scenesRef.value, id) : doc(scenesRef.value);
+      if (id) {
+        await updateDoc(sceneRef, { title, searchIndex: generateFirestoreSearchIndex(title) });
+      } else {
+        if (!categoryPath?.length) {
           throw new Error('Category path is required when creating a new scene');
         }
 
-        const scene: WithFieldValue<Scene> = {
+        await setDoc(sceneRef, {
           id: sceneRef.id,
-          tableId: tableStore.table.id,
-          categoryId: parent.id,
+          tableId: table.id,
+          categoryId: target.id,
           path: categoryPath,
           title,
-          owner: tableStore.table.owner,
+          owner: table.owner,
           thumbnail: null,
           createdAt: serverTimestamp(),
           archived: false,
@@ -360,75 +344,59 @@ export const useTableExplorerStore = defineStore('table-explorer', () => {
           slug: '',
           settings: {},
           searchIndex: generateFirestoreSearchIndex(title),
-        };
-
-        await setDoc(sceneRef, scene);
-      } else {
-        await updateDoc(sceneRef, {
-          title,
-          searchIndex: generateFirestoreSearchIndex(title),
         });
       }
     } catch (error) {
-      console.error(error);
-      const notificationStore = useNotificationStore();
-      notificationStore.error(extractErrorMessage(error));
-      throw error;
+      reportFailure(`Could not save ${label}`, error);
+      return { status: 'rejected' };
     }
 
-    // update the cache
-    let newScene: Scene | undefined;
+    let scene: Scene;
     try {
-      newScene = await loadScene(sceneId);
-
-      if (!newScene) {
+      const savedScene = (await getDoc(sceneRef)).data();
+      if (!savedScene) {
         throw new Error('Scene not found after saving');
       }
-
-      scenes.value[newScene.id] = newScene;
+      scene = savedScene;
     } catch (error) {
-      console.error(error);
-      if (!id) {
-        try {
-          await trashSceneById(sceneId, true);
-        } catch (cleanupError) {
-          console.error(cleanupError);
-          const notificationStore = useNotificationStore();
-          notificationStore.error(
-            `Failed to clean up scene "${title}" after cache hydration failed: ${extractErrorMessage(cleanupError)}`,
-          );
-        }
+      if (id) {
+        console.error(error);
+        return requireReload(label, id, 'read-back');
       }
 
-      const notificationStore = useNotificationStore();
-      notificationStore.error(extractErrorMessage(error));
-      const sceneSaveError = error instanceof Error
-        ? error as Error & { sceneId?: string }
-        : new Error(extractErrorMessage(error)) as Error & { sceneId?: string };
-      sceneSaveError.sceneId = sceneId;
-      throw sceneSaveError;
+      // Only the explorer owns compensation for a newly created, unreadable scene.
+      try {
+        await setSceneDeleted(sceneRef, true);
+      } catch (cleanupError) {
+        reportFailure(`Could not read back ${label} (${sceneRef.id})`, error);
+        reportFailure(`Could not clean up ${label} (${sceneRef.id}), which may still exist. Use Reload in the Table Explorer before creating it again`, cleanupError);
+        return { status: 'cleanup-failed', id: sceneRef.id };
+      }
+
+      reportFailure(`Could not read back ${label}. The new scene was moved to trash; you can try again`, error);
+      return { status: 'compensated', id: sceneRef.id };
     }
 
-    // update the tree
+    if (id && (!scenes.value[id] || target.id !== id)) {
+      return requireReload(label, id, 'reconciliation');
+    }
+    scenes.value[scene.id] = scene;
+
     if (id) {
-      const { item } = useExplorerItem(toRef(() => parent));
-
-      if (!item.value) {
-        throw new Error('Scene not found after update');
-      }
-
-      item.value.title = newScene.title;
-    } else {
-      if (await loadChildren(parent)) {
-        setCategoryOpen(parent.id, true);
-      }
+      target.label = scene.title;
+      return { status: 'saved', id };
     }
 
-    return sceneRef.id;
+    return revealCreatedItem(label, sceneRef.id, target);
   };
 
   const trashScene = async (scene: Scene, value: boolean) => {
-    return await trashSceneById(scene.id, value);
+    try {
+      await trashSceneById(scene.id, value);
+    } catch (error) {
+      console.error(error);
+      useNotificationStore().error(extractErrorMessage(error));
+    }
   };
 
   const trashCategory = async (category: Category, value: boolean) => {

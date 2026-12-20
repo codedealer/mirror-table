@@ -4,7 +4,7 @@ import { isDriveInvalidParentFolderError } from '~/models/types';
  * Check that the workspace folder is set and valid before committing
  * any operations to Google Drive. Returns the current or newly created root ID.
  */
-const driveWorkspaceSentinel = async () => {
+const driveWorkspaceSentinel = async ({ isCurrent = () => true }: { isCurrent?: () => boolean } = {}) => {
   const userStore = useUserStore();
   const driveStore = useDriveStore();
 
@@ -30,9 +30,15 @@ const driveWorkspaceSentinel = async () => {
       throw e;
     }
 
+    if (!isCurrent()) {
+      return;
+    }
     // show prompt to create workspace folder
     try {
       const newFolderName = await driveStore.promptToCreateParentFolder() as string;
+      if (!isCurrent()) {
+        return;
+      }
       workspaceFolderId = await createWorkspaceFolder(newFolderName);
     } catch (e) {
       if (typeof e === 'string') {
@@ -43,6 +49,9 @@ const driveWorkspaceSentinel = async () => {
       }
     }
 
+    if (!isCurrent()) {
+      return;
+    }
     await userStore.updateProfileSettings({ driveFolderId: workspaceFolderId });
   }
 

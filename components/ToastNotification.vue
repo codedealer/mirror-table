@@ -2,6 +2,7 @@
 import { useTimeoutPoll } from '@vueuse/core';
 
 interface ToastNotificationProps {
+  notificationId: string;
   title?: string;
   message: string;
   icon?: string;
@@ -10,7 +11,7 @@ interface ToastNotificationProps {
 }
 
 interface ToastNotificationEmits {
-  (event: 'close'): void;
+  (event: 'close', id: string): void;
 }
 
 const props = withDefaults(defineProps<ToastNotificationProps>(), {
@@ -27,7 +28,7 @@ let pauseHook = () => {};
 
 const close = () => {
   pauseHook();
-  emits('close');
+  emits('close', props.notificationId);
 };
 
 const { title, message, icon, duration, color } = toRefs(props);
@@ -41,12 +42,24 @@ const decreaseLifetime = () => {
   }
 };
 
-const onMouseHover = () => {
-  pauseHook();
+let hovered = false;
+let focused = false;
+const syncTimer = () => {
+  if (hovered || focused) {
+    pauseHook();
+  } else if (lifetime > 0) {
+    resumeHook();
+  }
 };
 
-const onMouseLeave = () => {
-  lifetime > 0 && resumeHook();
+const setHovered = (value: boolean) => {
+  hovered = value;
+  syncTimer();
+};
+
+const setFocused = (value: boolean) => {
+  focused = value;
+  syncTimer();
 };
 
 onMounted(() => {
@@ -59,53 +72,61 @@ onMounted(() => {
 </script>
 
 <template>
-  <transition appear name="slide-fade">
-    <div
-      class="toast-notification"
-      :style="`background-color: ${color}`"
-      @mouseover="onMouseHover"
-      @mouseleave="onMouseLeave"
-    >
-      <div v-show="icon" class="toast-notification__icon">
-        <va-icon class="material-icons">
-          {{ icon }}
-        </va-icon>
+  <div
+    class="toast-notification"
+    :style="`background-color: ${color}`"
+    @mouseenter="setHovered(true)"
+    @mouseleave="setHovered(false)"
+    @focusin="setFocused(true)"
+    @focusout="setFocused(false)"
+  >
+    <div v-show="icon" class="toast-notification__icon">
+      <va-icon class="material-icons">
+        {{ icon }}
+      </va-icon>
+    </div>
+    <div class="toast-notification__content">
+      <div v-if="title" class="toast-notification__title">
+        {{ title }}
       </div>
-      <div class="toast-notification__content">
-        <div v-if="title" class="toast-notification__title">
-          {{ title }}
-        </div>
-        <div class="toast-notification__message">
-          <slot name="content" :message="message">
-            {{ message }}
-          </slot>
-        </div>
-      </div>
-      <div class="toast-notification__close">
-        <va-button
-          icon="close"
-          preset="plain"
-          color="primary-dark"
-          size="large"
-          @click="close"
-        />
+      <div class="toast-notification__message">
+        <slot name="content" :message="message">
+          {{ message }}
+        </slot>
       </div>
     </div>
-  </transition>
+    <div class="toast-notification__close">
+      <va-button
+        icon="close"
+        preset="plain"
+        color="primary-dark"
+        size="large"
+        aria-label="Dismiss notification"
+        @click="close"
+      />
+    </div>
+  </div>
 </template>
 
 <style lang="scss">
 .toast-notification {
   display: flex;
-  max-width: 400px;
+  box-sizing: border-box;
+  max-inline-size: min(400px, 100%);
+  max-block-size: calc(100vh - 2rem);
+  max-block-size: calc(100dvh - 2rem);
   gap: 1rem;
   padding: 1rem;
-  margin: 1rem 2rem;
-  align-items: center;
+  align-items: flex-start;
   border-radius: 12px;
   border: 1px solid var(--va-background-border);
-  &:first-child {
-    margin-top: 2rem;
+  pointer-events: auto;
+
+  &__content {
+    min-inline-size: 0;
+    align-self: stretch;
+    overflow: auto;
+    overflow-wrap: anywhere;
   }
 }
 </style>
