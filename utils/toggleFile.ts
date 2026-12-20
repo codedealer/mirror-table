@@ -6,7 +6,7 @@ import type {
 } from '~/models/types';
 import { WindowFactory } from '~/models/Window';
 
-const toggleFile = (file: DriveFile | undefined, label: string) => {
+const toggleFile = (file: DriveFile | undefined, label: string, forceOpen = false) => {
   if (!file || file.trashed) {
     return;
   }
@@ -36,7 +36,7 @@ const toggleFile = (file: DriveFile | undefined, label: string) => {
     windowContent,
   );
 
-  windowStore.toggleOrAdd(window);
+  windowStore.toggleOrAdd(window, forceOpen);
 };
 
 export default toggleFile;

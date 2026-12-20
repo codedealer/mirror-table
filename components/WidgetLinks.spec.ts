@@ -66,6 +66,7 @@ const targets: WidgetTarget[] = [
 const links = ref<WidgetLink[]>([]);
 const table = reactive({ mode: 'own' });
 const addAsset = vi.fn();
+const addScreen = vi.fn();
 const search = vi.fn();
 const asset = (id: string) => ({ id, name: id, appProperties: { type: 'asset', kind: 'complex', preview: avatar as typeof avatar | null }, capabilities: { canDownload: true } });
 const files = reactive<Record<string, ReturnType<typeof asset>>>({});
@@ -78,6 +79,8 @@ const ledger = {
 };
 const windowView = () => mount(WindowContainerMarkdown, { global, props: { window: WindowFactory('asset', 'Asset', { type: 'markdown', editing: false }) } });
 const place = '[title="Add to Scene"]';
+const openAsset = '[title="Open Asset in a window"]';
+const titleScreen = '[title="Make a Title Screen"]';
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -102,7 +105,7 @@ beforeEach(() => {
     useWindowStore,
     useWidgetLinkStore: () => ledger,
     useTableStore: () => table,
-    useSceneStore: () => ({ addAsset }),
+    useSceneStore: () => ({ addAsset, addScreen }),
     useUserStore: () => ({ user: { uid: 'owner' } }),
     useDriveTreeStore: () => ({}),
     useDriveSearchStore: () => ({ promptToSearch: search }),
@@ -187,7 +190,7 @@ describe('owner widget links', () => {
     view.unmount();
   });
 
-  it('places each linked asset through Send to Scene, only for the right widget or actor and only when eligible', async () => {
+  it('opens the linked asset and offers eligible scene and title actions for each widget or actor', async () => {
     links.value = targets.map((target, i) => ({ ...target, assetId: `asset-${i}` }));
     for (const item of links.value) files[item.assetId] = asset(item.assetId);
     const views = [
@@ -200,6 +203,13 @@ describe('owner widget links', () => {
     expect(rows[1].get(place).attributes('aria-label')).toContain('asset-2');
     for (const [i, view] of views.entries()) {
       expect(view.findAll(place)).toHaveLength(1);
+      for (const selector of [place, openAsset, titleScreen])
+        expect(view.get(selector).attributes('color')).toBe('secondary');
+      await view.get(openAsset).trigger('click');
+      await view.get(openAsset).trigger('click');
+      expect(useWindowStore().windows[i]).toMatchObject({ id: `asset-${i}`, active: true, content: { type: 'markdown', editing: false } });
+      await view.get(titleScreen).trigger('click');
+      expect(addScreen).toHaveBeenLastCalledWith(`asset-${i}`, avatar.id);
       await view.get(place).trigger('click');
       expect(addAsset).toHaveBeenLastCalledWith(files[`asset-${i}`]);
     }
@@ -208,6 +218,11 @@ describe('owner widget links', () => {
     links.value.pop();
     await nextTick();
     for (const view of views) expect(view.find(place).exists()).toBe(false);
+    expect(views[0].find(openAsset).exists()).toBe(true);
+    expect(views[0].find(titleScreen).exists()).toBe(false);
+    expect(views[1].find(titleScreen).exists()).toBe(true);
+    expect(views[2].find(openAsset).exists()).toBe(false);
+    expect(views[2].find(titleScreen).exists()).toBe(false);
     files['asset-0'].appProperties.preview = avatar;
     files['asset-1'].capabilities.canDownload = true;
     links.value.push({ ...targets[2], assetId: 'asset-2' });
@@ -215,6 +230,8 @@ describe('owner widget links', () => {
     await nextTick();
     for (const view of views) {
       expect(view.find(place).exists()).toBe(false);
+      expect(view.find(openAsset).exists()).toBe(false);
+      expect(view.find(titleScreen).exists()).toBe(false);
       view.unmount();
     }
   });
