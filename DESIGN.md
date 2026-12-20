@@ -1,5 +1,9 @@
 # Mirror Table UI
 
+## Typography
+
+At `0.875rem` (14px) and below, use `font-weight: 400` for UI text, including section headings and list item titles. Semibold and bold strokes make small letters harder to distinguish. Use size, spacing, and contrast to establish hierarchy instead.
+
 ## Buttons
 
 Choose the action’s role first, then reduce its visual weight as space gets tighter. Use `VaButton` and the presets in [vuestic.config.ts](vuestic.config.ts). **`preset="primary"` is not `color="primary"`.** The preset gives a dark fill with a light label. The raw color is bright pink: reserve it for a border, a naked icon, or a state accent, never a solid button background.

@@ -10,6 +10,7 @@ export const useDriveSearchStore = defineStore('drive-search', () => {
   let searchModalResolveHook: ((file: DriveFile) => void) | null = null;
   let searchModalRejectHook: ((error: unknown) => void) | null = null;
   const isPendingSelection = ref(false);
+  const selectionStatus = shallowRef<(file: DriveFile) => string>();
 
   const showSearchModal = (mode: SearchMode = 'all') => {
     searchModalMode.value = mode;
@@ -20,9 +21,10 @@ export const useDriveSearchStore = defineStore('drive-search', () => {
    * Opens the search modal and returns a promise that resolves when a file is selected.
    * Similar to scene search's promptToSearch pattern.
    */
-  const promptToSearch = (mode: SearchMode = 'assets') => {
+  const promptToSearch = (mode: SearchMode = 'assets', status?: (file: DriveFile) => string) => {
     searchModalMode.value = mode;
     searchModalState.value = true;
+    selectionStatus.value = status;
     isPendingSelection.value = true;
 
     return new Promise<DriveFile>((resolve, reject) => {
@@ -36,6 +38,7 @@ export const useDriveSearchStore = defineStore('drive-search', () => {
       searchModalResolveHook(file);
       searchModalResolveHook = null;
       searchModalRejectHook = null;
+      selectionStatus.value = undefined;
       isPendingSelection.value = false;
     }
   };
@@ -45,6 +48,7 @@ export const useDriveSearchStore = defineStore('drive-search', () => {
       searchModalRejectHook(error ?? new Error('Search cancelled'));
       searchModalResolveHook = null;
       searchModalRejectHook = null;
+      selectionStatus.value = undefined;
       isPendingSelection.value = false;
     }
   };
@@ -66,6 +70,7 @@ export const useDriveSearchStore = defineStore('drive-search', () => {
     searchModalMode,
     recentSelected,
     isPendingSelection,
+    selectionStatus,
     showSearchModal,
     promptToSearch,
     resolve,

@@ -22,11 +22,11 @@ vi.mock('firebase/firestore', () => {
     onSnapshot: (source: { path: string; field?: string; value?: string }, next: (result: unknown) => void) => {
       const emit = () => {
         const { path, field, value } = source;
-        if (!field) {
+        if (!field && !path.endsWith('/widgetLinks')) {
           next(snapshot(source));
           return;
         }
-        const docs = Array.from(records).filter(([id, data]) => id.startsWith(`${path}/`) && data[field] === value);
+        const docs = Array.from(records).filter(([id, data]) => id.startsWith(`${path}/`) && (!field || data[field] === value));
         next({ docs: docs.map(([id]) => snapshot(reference(id))) });
       };
       listeners.add(emit);
@@ -83,6 +83,21 @@ describe('owner widget links', () => {
   afterEach(() => {
     scope.stop();
     vi.unstubAllGlobals();
+    expect(firestore.listeners.size).toBe(0);
+  });
+
+  it('only watches cross-asset links while the picker is open', async () => {
+    const open = ref(false);
+    const { data } = scope.run(() => store.pickerLinks(() => open.value))!;
+    expect(firestore.listeners.size).toBe(0);
+    await store.create(markdown);
+    open.value = true;
+    expect(data.value).toEqual([markdown]);
+    const other = { ...actor, assetId: 'other' };
+    await store.create(other);
+    expect(data.value).toEqual([markdown, other]);
+    open.value = false;
+    expect(data.value).toBeUndefined();
     expect(firestore.listeners.size).toBe(0);
   });
 

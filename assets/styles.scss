@@ -27,6 +27,7 @@ body {
   --hover-panel-z-index: 99;
   --dynamic-panel-z-index: 100;
   --window-z-index: 150;
+  --va-modal-z-index: 170;
   --window-top-tier-z-index: 201;
 
   overflow-x: clip;
@@ -123,6 +124,10 @@ small {
   animation: pulse 1s infinite;
 }
 
+// Vuestic's inline modal stack starts below floating asset windows.
+.va-modal {
+  z-index: var(--va-modal-z-index) !important;
+}
 .va-modal__footer {
   gap: 1rem;
 }

@@ -44,7 +44,7 @@ const ListItem = defineComponent({
   setup(_, { slots, attrs }) { return () => h('button', { ...attrs }, slots.default?.()); },
 });
 
-const installGlobals = () => {
+const installGlobals = (selectionStatus?: (file: typeof first) => string) => {
   Object.assign(globalThis, {
     computed,
     ref,
@@ -55,6 +55,7 @@ const installGlobals = () => {
     storeToRefs: (store: Record<string, unknown>) => store,
     useDriveStore: () => ({ isReady: true }),
     useDriveSearchStore: () => ({
+      selectionStatus,
       searchModalState: modalState,
       searchModalMode: mode,
       recentSelected,
@@ -69,7 +70,7 @@ const installGlobals = () => {
     useHotkeyStore: () => ({ registerHotkey: vi.fn() }),
     useDebounceFn: (fn: (...args: unknown[]) => unknown) => fn,
     isDriveAsset: () => true,
-    isDriveWidget: () => false,
+    isDriveWidget: () => !!selectionStatus,
     AssetContextActionsFactory: (file: typeof first) => mocks.actions.get(file.id) ?? [],
     WidgetContextActionsFactory: () => [],
     stripFileExtension: (name: string) => name.replace(/\.\w+$/, ''),
@@ -92,13 +93,13 @@ afterEach(() => {
 });
 
 const makeAction = (id: string, label: string, pinned: boolean, action = vi.fn()) => ({ id, label, action, disabled: false, pinned, alwaysVisible: true });
-const mountSearch = async () => {
+const mountSearch = async (selectionStatus?: (file: typeof first) => string) => {
   modalState = ref(true);
   mode = ref('assets');
   recentSelected = ref([second, first]);
   mocks.actions.set(first.id, [makeAction('scene', 'Add to scene', true), makeAction('panel', 'Add to panel', true), makeAction('more', 'More action', false)]);
   mocks.actions.set(second.id, [makeAction('scene-two', 'Add to scene', true), makeAction('panel-two', 'Add to panel', true), makeAction('more-two', 'More action', false)]);
-  installGlobals();
+  installGlobals(selectionStatus);
   wrapper = mount(DriveDirectorySearch, {
     global: { components: { ContextPanel, ItemSelector }, stubs: {
       VaModal: passthrough,
@@ -128,6 +129,19 @@ const mountSearch = async () => {
 };
 
 describe('driveDirectorySearch action interactions', () => {
+  it('keeps linked results visible but blocks pointer and keyboard selection', async () => {
+    const view = await mountSearch(file => file.id === second.id ? 'Linked here' : '');
+    const linked = view.get('[aria-disabled="true"]');
+    expect(linked.text()).toContain('Linked here');
+    await linked.trigger('click');
+    await view.get('input').trigger('keydown', { key: 'Enter', code: 'Enter' });
+    expect(modalState.value).toBe(true);
+    expect(mocks.opened).not.toHaveBeenCalled();
+    await view.get('input').trigger('keydown', { key: 'ArrowDown', code: 'ArrowDown' });
+    await view.get('input').trigger('keydown', { key: 'Enter', code: 'Enter' });
+    expect(modalState.value).toBe(false);
+  });
+
   it('updates Recent files for shortcut, direct button, and More action while retaining modal and query', async () => {
     const view = await mountSearch();
     const input = view.get('input');

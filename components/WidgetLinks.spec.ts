@@ -32,6 +32,7 @@ const global = {
     TableWidgetsNimbleGroupContent,
     WidgetLinkPlacement,
     VaButton: { template: '<button><slot /></button>' },
+    VaModal: { template: '<div role="dialog"><slot /><slot name="footer" /></div>' },
     VaCard: container,
     VaCardContent: container,
     VaCardBlock: container,
@@ -69,6 +70,7 @@ const search = vi.fn();
 const asset = (id: string) => ({ id, name: id, appProperties: { type: 'asset', kind: 'complex', preview: avatar as typeof avatar | null }, capabilities: { canDownload: true } });
 const files = reactive<Record<string, ReturnType<typeof asset>>>({});
 const ledger = {
+  pickerLinks: () => ({ data: links, error: ref() }),
   byAsset: (id: () => string) => ({ data: computed(() => links.value.filter(l => l.assetId === id())), error: ref() }),
   byTarget: (target: () => WidgetTarget) => ({ data: computed(() => links.value.find(l => l.kind === target().kind && l.widgetId === target().widgetId && l.actorId === target().actorId)), error: ref() }),
   create: async (link: WidgetLink) => links.value.push(link),
@@ -116,6 +118,28 @@ afterEach(() => {
 });
 
 describe('owner widget links', () => {
+  it('distinguishes existing links and cancels actor selection without changing the list', async () => {
+    links.value = targets.map(target => ({ ...target, assetId: target.kind === 'markdown' ? 'asset' : 'other' }));
+    const view = windowView();
+    const file = (widget: typeof widgets[number]) => ({ name: 'Lanterns', appProperties: { type: 'widget', template: widget.template, firestoreId: widget.id } });
+    search.mockImplementationOnce(async (_, status) => {
+      expect(status(file(markdown))).toBe('Linked here');
+      expect(status(file(candela))).toBe('Linked to another asset');
+      expect(status(file(group))).toBe('');
+      return file(group);
+    });
+    await view.get('[aria-label="Link widget or actor"]').trigger('click');
+    await flushPromises();
+    const modal = view.get('[role="dialog"]');
+    expect(modal.text()).toContain('Lanterns');
+    expect(modal.text()).toContain('Linked to another asset');
+    expect(modal.find('[aria-label="Link Reed"]').exists()).toBe(false);
+    expect(modal.find('[aria-label="Link Jade"]').exists()).toBe(true);
+    await modal.findAll('button').find(button => button.text() === 'Cancel')!.trigger('click');
+    expect(view.find('[role="dialog"]').exists()).toBe(false);
+    expect(links.value).toHaveLength(3);
+    view.unmount();
+  });
   it('selects all templates, shows metadata only, focuses existing editors and unlinks just one association', async () => {
     const view = windowView();
     for (const widget of widgets) {
@@ -123,12 +147,13 @@ describe('owner widget links', () => {
       await view.get('[aria-label="Link widget or actor"]').trigger('click');
       await flushPromises();
     }
-    await view.get('[aria-label="Choose an actor"]').findAll('button')[1].trigger('click');
+    expect(view.findAll('.widget-links article')).toHaveLength(2);
+    await view.get('[role="dialog"] [aria-label="Link Reed"]').trigger('click');
     await flushPromises();
     expect(links.value).toEqual(targets.map(target => ({ ...target, assetId: 'asset' })));
     expect(view.text()).toContain('Field notes.md');
-    expect(view.text()).toContain('IliaSlink · Criminal');
-    expect(view.text()).toContain('ReedRanger · player');
+    expect(view.text()).toContain('IliaCandela · Slink · Criminal');
+    expect(view.text()).toContain('ReedNimble actor · Ranger · player');
     expect(view.text()).not.toMatch(/SECRET|BODY/);
     expect(view.findAll('img[src="portrait"]')).toHaveLength(3);
     const windows = useWindowStore();

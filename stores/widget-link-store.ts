@@ -72,6 +72,15 @@ export const useWidgetLinkStore = defineStore('widget-link', () => {
     });
   }
 
+  // Keep the cross-asset availability index live only while choosing a target.
+  function pickerLinks(enabled: () => boolean) {
+    return observe<WidgetLink[] | undefined>(undefined, (ref, next, fail) => {
+      if (!enabled())
+        return () => {};
+      return onSnapshot(ref, snapshot => next(snapshot.docs.map(item => item.data())), fail);
+    });
+  }
+
   async function create(link: WidgetLink) {
     const uid = owner.value;
     if (!uid) {
@@ -84,7 +93,7 @@ export const useWidgetLinkStore = defineStore('widget-link', () => {
     const widgetRef = doc($db, 'users', uid, 'widgets', widgetId).withConverter(firestoreDataConverter<Widget>());
     await runTransaction($db, async (tx) => {
       if ((await tx.get(ref)).exists()) {
-        throw new Error('Widget target already linked');
+        throw new Error(`This ${kind === 'nimble-actor' ? 'actor' : 'widget'} is already linked. Unlink it first or choose another.`);
       }
       const widget = (await tx.get(widgetRef)).data();
       if (widget?.owner !== uid || !isWidgetTargetAvailable(record, widget)) {
@@ -112,5 +121,5 @@ export const useWidgetLinkStore = defineStore('widget-link', () => {
     });
   }
 
-  return { byAsset, byTarget, create, remove };
+  return { byAsset, byTarget, pickerLinks, create, remove };
 });

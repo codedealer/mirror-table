@@ -16,6 +16,8 @@ const selectedFile = ref<DriveFile>();
 const loading = ref(false);
 
 const getFileContextActions = (file: DriveFile) => {
+  if (driveSearchStore.selectionStatus)
+    return [];
   if (!file) {
     return [];
   }
@@ -57,12 +59,14 @@ const selectorOptions = computed(() => {
     return [];
   }
 
-  if (!search.value) {
-    return recentSelected.value;
-  }
-
-  return result.value;
+  const files = search.value ? result.value : recentSelected.value;
+  return driveSearchStore.selectionStatus ? files.filter(isDriveWidget) : files;
 });
+
+function selectionHint(file: DriveFile) {
+  const reason = driveSearchStore.selectionStatus?.(file);
+  return reason || (isDriveWidget(file) && file.appProperties?.template === 'nimble-group' ? 'Choose actor…' : '');
+}
 
 const modalTitle = computed(() => {
   if (mode.value === 'assets') {
@@ -184,7 +188,7 @@ onKeyStroke(true, (e) => {
         {{ modalTitle }}
       </va-card-title>
       <va-card-content>
-        <div class="mb">
+        <div v-if="!driveSearchStore.selectionStatus" class="mb">
           <va-button-group
             preset="secondary"
             size="small"
@@ -214,12 +218,13 @@ onKeyStroke(true, (e) => {
           v-model:selected="selectedFile"
           v-model:active="activeFile"
           :options="selectorOptions"
+          :disabled-reason="driveSearchStore.selectionStatus"
           :loading="loading"
           :placeholder="modalTitle"
           autofocus
         >
           <template #header>
-            <div v-if="!search && recentSelected.length > 0" class="mb-05 text-secondary">
+            <div v-if="!search && selectorOptions.length > 0" class="mb-05 text-secondary">
               Recent files
             </div>
             <div v-else-if="search.length > 0 && result.length > 0" class="mb-05 text-secondary">
@@ -234,7 +239,10 @@ onKeyStroke(true, (e) => {
               </va-list-item-label>
             </va-list-item-section>
 
-            <va-list-item-section icon class="selector-actions">
+            <small v-if="driveSearchStore.selectionStatus" class="text-secondary">
+              {{ selectionHint(option) }}
+            </small>
+            <va-list-item-section v-else icon class="selector-actions">
               <ContextPanel
                 :actions="getDispatchedActions(option)"
                 shortcut-hints

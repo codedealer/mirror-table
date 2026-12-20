@@ -5,6 +5,7 @@ import { onKeyStroke } from '@vueuse/core';
 const props = withDefaults(defineProps<{
   options: T[];
   loading?: boolean;
+  disabledReason?: (option: T) => string;
 }>(), {
   loading: false,
 });
@@ -68,6 +69,8 @@ const moveDown = () => {
 };
 
 const select = (option: T) => {
+  if (props.disabledReason?.(option))
+    return;
   selected.value = option;
 };
 
@@ -116,6 +119,7 @@ onKeyStroke(['ArrowUp', 'ArrowDown', 'Enter'], (event) => {
               :key="option.id"
               :class="active && active.id === option.id ? 'item-selector__item--active' : ''"
               class="item-selector__item"
+              :aria-disabled="disabledReason?.(option) ? 'true' : undefined"
               href="#"
               @click.prevent="select(option)"
             >
@@ -178,6 +182,10 @@ onKeyStroke(['ArrowUp', 'ArrowDown', 'Enter'], (event) => {
     border-radius: var(--border-radius);
     transition: background-color 0.2s ease-in-out;
 
+    &[aria-disabled='true'] {
+      cursor: not-allowed;
+      color: var(--va-secondary);
+    }
     &:hover {
       background-color: var(--hover-color);
     }
