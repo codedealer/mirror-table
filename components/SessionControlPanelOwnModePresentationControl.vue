@@ -17,7 +17,8 @@ const exit = () => {
     <va-card-content class="flex gap-05">
       <va-popover :hover-over-timeout="1000" message="Exit presentation mode">
         <va-button
-          preset="primary"
+          preset="secondary"
+          color="primary"
           icon="arrow_back"
           @click="exit"
         />

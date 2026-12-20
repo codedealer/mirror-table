@@ -52,7 +52,8 @@ onKeyStroke(true, (e) => {
     <va-card-content class="flex gap-05">
       <va-popover :hover-over-timeout="1000" message="Toggle Fullscreen mode">
         <va-button
-          preset="primary"
+          preset="secondary"
+          color="primary"
           :icon="isFullscreen ? 'fullscreen_exit' : 'fullscreen'"
           @click="toggle"
         />

@@ -10,9 +10,10 @@ const dynamicPanelStore = useDynamicPanelStore();
   >
     <va-card-content class="flex gap-05">
       <div class="flex gap-05">
-        <va-button-group preset="primary">
+        <va-button-group preset="secondary">
           <va-popover :hover-over-timeout="1000" message="Show left panel to viewers">
             <va-button
+              color="primary"
               class="dynamic-panel-button"
               @click="dynamicPanelStore.toggleTablePanelState(DynamicPanelModelTypes.LEFT)"
             >
@@ -21,6 +22,7 @@ const dynamicPanelStore = useDynamicPanelStore();
           </va-popover>
           <va-popover :hover-over-timeout="1000" message="Show right panel to viewers">
             <va-button
+              color="primary"
               class="dynamic-panel-button"
               @click="dynamicPanelStore.toggleTablePanelState(DynamicPanelModelTypes.RIGHT)"
             >
