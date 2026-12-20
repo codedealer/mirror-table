@@ -8,15 +8,35 @@ const driveStore = useDriveStore();
 const driveSearchStore = useDriveSearchStore();
 const driveFileStore = useDriveFileStore();
 
-const { searchModalState: state, searchModalMode: mode, recentSelected } = storeToRefs(driveSearchStore);
+const { activeSearch, recentSelected } = storeToRefs(driveSearchStore);
+const mode = computed(() => activeSearch.value?.mode);
+const pickingWidget = computed(() => activeSearch.value?.purpose === 'widgets');
+// Vuestic releases its global keyup listener when modelValue becomes false, not on unmount.
+// Render the old modal closed before replacing its key, even for an open-to-open switch.
+const modalId = ref(activeSearch.value?.id);
+watch(() => activeSearch.value?.id, (id) => {
+  modalId.value = id;
+}, { flush: 'post' });
+const modal = ref<{ listenKeyUp?: (event: KeyboardEvent) => void }>();
+const modalEvents = computed(() => {
+  const session = activeSearch.value;
+  if (!session || session.id !== modalId.value)
+    return {};
+  return {
+    'cancel': session.cancel,
+    'update:modelValue': (open: boolean) => {
+      if (!open)
+        session.cancel();
+    },
+  };
+});
 
 const search = ref('');
 const activeFile = ref<DriveFile>();
-const selectedFile = ref<DriveFile>();
 const loading = ref(false);
 
 const getFileContextActions = (file: DriveFile) => {
-  if (driveSearchStore.selectionStatus)
+  if (pickingWidget.value)
     return [];
   if (!file) {
     return [];
@@ -40,18 +60,27 @@ const dispatchAction = (file: DriveFile, action: ReturnType<typeof getFileContex
   return action.action();
 };
 
-const getDispatchedActions = (file: DriveFile) => getFileContextActions(file).map(action => ({
-  ...action,
-  action: () => dispatchAction(file, action),
-}));
+const getDispatchedActions = (file: DriveFile) => {
+  const session = activeSearch.value;
+  return getFileContextActions(file).map(action => ({
+    ...action,
+    action: () => session === activeSearch.value ? dispatchAction(file, action) : undefined,
+  }));
+};
 let removeActionShortcutListener = () => {};
 onMounted(() => {
   removeActionShortcutListener = registerDriveSearchActionShortcuts(window, {
-    isOpen: () => state.value,
-    getActiveActions: () => activeFile.value ? getDispatchedActions(activeFile.value) : undefined,
+    isOpen: () => !!activeSearch.value,
+    getActiveActions: () => pickingWidget.value ? [] : activeFile.value ? getDispatchedActions(activeFile.value) : undefined,
   });
 });
-onBeforeUnmount(() => removeActionShortcutListener());
+onBeforeUnmount(() => {
+  removeActionShortcutListener();
+  // Owner teardown cannot render a final closed frame.
+  if (modal.value?.listenKeyUp)
+    window.removeEventListener('keyup', modal.value.listenKeyUp);
+  activeSearch.value?.cancel();
+});
 
 const result = ref<DriveFile[]>([]);
 const selectorOptions = computed(() => {
@@ -60,11 +89,11 @@ const selectorOptions = computed(() => {
   }
 
   const files = search.value ? result.value : recentSelected.value;
-  return driveSearchStore.selectionStatus ? files.filter(isDriveWidget) : files;
+  return activeSearch.value ? files.filter(activeSearch.value.matches) : [];
 });
 
 function selectionHint(file: DriveFile) {
-  const reason = driveSearchStore.selectionStatus?.(file);
+  const reason = activeSearch.value?.status?.(file);
   return reason || (isDriveWidget(file) && file.appProperties?.template === 'nimble-group' ? 'Choose actor…' : '');
 }
 
@@ -78,54 +107,31 @@ const modalTitle = computed(() => {
   return 'Search files';
 });
 
-const searchFn = useDebounceFn(async (value: string) => {
-  if (!driveStore.isReady || value.length < 3) {
-    result.value = [];
+const searchFn = useDebounceFn(async (value: string, session: typeof activeSearch.value) => {
+  if (!session || activeSearch.value !== session || !driveStore.isReady || value.length < 3)
     return;
-  }
 
   loading.value = true;
-
-  const type = mode.value !== 'widgets' ? AppPropertiesTypes.ASSET : AppPropertiesTypes.WIDGET;
-  if (mode.value === 'assets') {
-    result.value = await driveFileStore.search(value, type, AssetPropertiesKinds.COMPLEX);
-  } else {
-    result.value = await driveFileStore.search(value, type);
+  const type = session.mode === 'widgets' ? AppPropertiesTypes.WIDGET : AppPropertiesTypes.ASSET;
+  const files = session.mode === 'assets'
+    ? await driveFileStore.search(value, type, AssetPropertiesKinds.COMPLEX)
+    : await driveFileStore.search(value, type);
+  if (activeSearch.value === session && search.value === value) {
+    result.value = files;
+    loading.value = false;
   }
-
-  loading.value = false;
 }, 400, {
   maxWait: 4000,
 });
 
-const reset = () => {
+watch(() => activeSearch.value?.id, () => {
   search.value = '';
-  selectedFile.value = undefined;
   activeFile.value = undefined;
-  result.value = [];
-};
-
-watch(search, searchFn);
-
-watchEffect(() => {
-  if (selectedFile.value) {
-    // If there's a pending programmatic selection, resolve it instead of opening the file
-    if (driveSearchStore.isPendingSelection) {
-      driveSearchStore.resolve(selectedFile.value);
-    } else {
-      toggleFile(selectedFile.value, selectedFile.value.name);
-    }
-    driveSearchStore.addRecentSelected(selectedFile.value);
-    reset();
-    state.value = false;
-  }
 });
-
-// Reject pending selection when modal is closed without selection
-watch(state, (newState) => {
-  if (!newState && driveSearchStore.isPendingSelection) {
-    driveSearchStore.reject(new Error('Search cancelled'));
-  }
+watch([search, activeSearch], ([value, session]) => {
+  result.value = [];
+  loading.value = false;
+  searchFn(value, session);
 });
 
 const hotkeyStore = useHotkeyStore();
@@ -162,8 +168,8 @@ onKeyStroke(true, (e) => {
 
   e.preventDefault();
 
-  if (state.value) {
-    state.value = false;
+  if (activeSearch.value) {
+    activeSearch.value.cancel();
   } else {
     const mode = e.code === 'KeyA' ? 'assets' : e.code === 'KeyW' ? 'widgets' : 'all';
     driveSearchStore.showSearchModal(mode);
@@ -175,39 +181,42 @@ onKeyStroke(true, (e) => {
 
 <template>
   <va-modal
-    v-model="state"
+    v-if="modalId !== undefined"
+    :key="modalId"
+    ref="modal"
+    :model-value="activeSearch?.id === modalId"
     hide-default-actions
     without-transitions
     no-padding
     size="small"
-    @cancel="reset"
+    v-on="modalEvents"
   >
-    <va-card>
+    <va-card v-if="activeSearch && activeSearch.id === modalId">
       <va-card-title>
         <va-icon name="search" />
         {{ modalTitle }}
       </va-card-title>
       <va-card-content>
-        <div v-if="!driveSearchStore.selectionStatus" class="mb">
+        <div v-if="activeSearch.purpose === 'browse'" class="mb">
           <va-button-group
             preset="secondary"
             size="small"
           >
             <va-button
               :color="mode === 'all' ? 'primary' : 'primary-dark'"
-              @click="mode = 'all'"
+              @click="activeSearch.setFilter('all')"
             >
               Files
             </va-button>
             <va-button
               :color="mode === 'assets' ? 'primary' : 'primary-dark'"
-              @click="mode = 'assets'"
+              @click="activeSearch.setFilter('assets')"
             >
               Assets
             </va-button>
             <va-button
               :color="mode === 'widgets' ? 'primary' : 'primary-dark'"
-              @click="mode = 'widgets'"
+              @click="activeSearch.setFilter('widgets')"
             >
               Widgets
             </va-button>
@@ -215,13 +224,13 @@ onKeyStroke(true, (e) => {
         </div>
         <ItemSelector
           v-model="search"
-          v-model:selected="selectedFile"
           v-model:active="activeFile"
           :options="selectorOptions"
-          :disabled-reason="driveSearchStore.selectionStatus"
+          :disabled-reason="activeSearch.status"
           :loading="loading"
           :placeholder="modalTitle"
           autofocus
+          v-on="{ 'update:selected': activeSearch.select }"
         >
           <template #header>
             <div v-if="!search && selectorOptions.length > 0" class="mb-05 text-secondary">
@@ -239,7 +248,7 @@ onKeyStroke(true, (e) => {
               </va-list-item-label>
             </va-list-item-section>
 
-            <small v-if="driveSearchStore.selectionStatus" class="text-secondary">
+            <small v-if="pickingWidget || activeSearch.status?.(option)" class="text-secondary">
               {{ selectionHint(option) }}
             </small>
             <va-list-item-section v-else icon class="selector-actions">

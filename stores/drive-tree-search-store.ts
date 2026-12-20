@@ -1,82 +1,86 @@
 import type { DriveFile } from '~/models/types';
+import { acceptHMRUpdate, defineStore } from 'pinia';
+import { computed, ref, shallowRef } from 'vue';
+import { AssetPropertiesKinds, isDriveAsset, isDriveWidget } from '~/models/types';
 
-type SearchMode = 'all' | 'assets' | 'widgets';
+type Picker = 'assets' | 'widgets';
+type SearchMode = 'all' | Picker;
+type SelectionStatus = (file: DriveFile) => string;
+interface Prompt {
+  purpose: Picker;
+  status?: SelectionStatus;
+  resolve: (file: DriveFile) => void;
+  reject: (error: Error) => void;
+}
+
 export const useDriveSearchStore = defineStore('drive-search', () => {
-  const searchModalState = ref(false);
-  const searchModalMode = ref<SearchMode>('all');
+  const request = shallowRef<{ id: number; mode: SearchMode; prompt?: Prompt }>();
+  let nextId = 0;
   const recentSelected = ref<DriveFile[]>([]);
 
-  // Promise-based selection hooks (for programmatic selection)
-  let searchModalResolveHook: ((file: DriveFile) => void) | null = null;
-  let searchModalRejectHook: ((error: unknown) => void) | null = null;
-  const isPendingSelection = ref(false);
-  const selectionStatus = shallowRef<(file: DriveFile) => string>();
+  function addRecentSelected(file: DriveFile) {
+    recentSelected.value = [file, ...recentSelected.value.filter(item => item.id !== file.id)].slice(0, 10);
+  }
 
-  const showSearchModal = (mode: SearchMode = 'all') => {
-    searchModalMode.value = mode;
-    searchModalState.value = true;
-  };
+  function cancel() {
+    const previous = request.value;
+    request.value = undefined;
+    previous?.prompt?.reject(new Error('Search cancelled'));
+  }
 
-  /**
-   * Opens the search modal and returns a promise that resolves when a file is selected.
-   * Similar to scene search's promptToSearch pattern.
-   */
-  const promptToSearch = (mode: SearchMode = 'assets', status?: (file: DriveFile) => string) => {
-    searchModalMode.value = mode;
-    searchModalState.value = true;
-    selectionStatus.value = status;
-    isPendingSelection.value = true;
+  function showSearchModal(mode: SearchMode = 'all') {
+    cancel();
+    request.value = { id: ++nextId, mode };
+  }
 
+  function promptToSearch(purpose: Picker = 'assets', status?: SelectionStatus) {
+    cancel();
     return new Promise<DriveFile>((resolve, reject) => {
-      searchModalResolveHook = resolve;
-      searchModalRejectHook = reject;
+      request.value = { id: ++nextId, mode: purpose, prompt: { purpose, status, resolve, reject } };
     });
-  };
+  }
 
-  const resolve = (file: DriveFile) => {
-    if (searchModalResolveHook) {
-      searchModalResolveHook(file);
-      searchModalResolveHook = null;
-      searchModalRejectHook = null;
-      selectionStatus.value = undefined;
-      isPendingSelection.value = false;
-    }
-  };
+  // Each rendered modal receives handlers bound to its request, even on an open-to-open replacement.
+  const activeSearch = computed(() => {
+    const current = request.value;
+    if (!current)
+      return;
+    const { id, mode, prompt } = current;
+    const matches = (file: DriveFile) => {
+      if (mode === 'widgets')
+        return isDriveWidget(file);
+      if (mode === 'assets')
+        return isDriveAsset(file) && file.appProperties.kind === AssetPropertiesKinds.COMPLEX;
+      return true;
+    };
+    return {
+      id,
+      mode,
+      purpose: prompt?.purpose ?? 'browse' as const,
+      status: prompt?.status,
+      matches,
+      setFilter(filter: SearchMode) {
+        if (request.value === current && !prompt)
+          request.value = { id, mode: filter };
+      },
+      cancel() {
+        if (request.value?.id === id)
+          cancel();
+      },
+      select(file: DriveFile) {
+        if (request.value !== current || !matches(file) || prompt?.status?.(file))
+          return;
+        request.value = undefined;
+        addRecentSelected(file);
+        if (prompt)
+          prompt.resolve(file);
+        else
+          toggleFile(file, file.name);
+      },
+    };
+  });
 
-  const reject = (error?: unknown) => {
-    if (searchModalRejectHook) {
-      searchModalRejectHook(error ?? new Error('Search cancelled'));
-      searchModalResolveHook = null;
-      searchModalRejectHook = null;
-      selectionStatus.value = undefined;
-      isPendingSelection.value = false;
-    }
-  };
-
-  const recentSelectedLimit = 10;
-  const addRecentSelected = (file: DriveFile) => {
-    const index = recentSelected.value.findIndex(item => item.id === file.id);
-    if (index !== -1) {
-      recentSelected.value.splice(index, 1);
-    }
-    recentSelected.value.unshift(file);
-    if (recentSelected.value.length > recentSelectedLimit) {
-      recentSelected.value.splice(recentSelectedLimit);
-    }
-  };
-
-  return {
-    searchModalState,
-    searchModalMode,
-    recentSelected,
-    isPendingSelection,
-    selectionStatus,
-    showSearchModal,
-    promptToSearch,
-    resolve,
-    reject,
-    addRecentSelected,
-  };
+  return { activeSearch, recentSelected, showSearchModal, promptToSearch, addRecentSelected };
 });
 
 if (import.meta.hot) {

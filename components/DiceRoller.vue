@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { DiceProfileId, DiceRollerMacro, EvaluationTraceNode, RandomGenerator } from '~/models/Dice';
 import { diceProfileOptions, useDiceRoller } from '~/composables/useDiceRoller';
-import { canonicalDiceExpression, createDiceRollerMacroAdapter, type DiceRollerMacroAdapter, useDiceRollerMacros } from '~/composables/useDiceRollerMacros';
+import { createDiceRollerMacroAdapter, type DiceRollerMacroAdapter, useDiceRollerMacros } from '~/composables/useDiceRollerMacros';
 import { MAX_SAVED_DICE_MACROS } from '~/models/Dice';
 import { evaluateDiceExpression } from '~/utils/dice-evaluator';
 import { Dnd5eProfile, NimbleProfile } from '~/utils/dice-lowering';
@@ -17,6 +17,8 @@ const {
   rolling,
   history,
   roll,
+  showHistoryEntry,
+  loadDraft,
   showPrevious,
   showNext,
 } = useDiceRoller();
@@ -25,7 +27,20 @@ const {
 // development builds, uses the authenticated user store for persistence.
 const userStore = props.macroAdapter ? undefined : useUserStore();
 const macroAdapter = createDiceRollerMacroAdapter(props.macroAdapter, userStore);
-const { macros, error: macroError, saving: macroSaving, save: saveMacro, remove: removeMacro, rename: renameMacro, use: useMacro, reload: reloadMacros, validate: validateMacro, clearError: clearMacroError } = useDiceRollerMacros(macroAdapter);
+const {
+  macros,
+  error: macroError,
+  saving: macroSaving,
+  find: findMacro,
+  toggle: toggleMacro,
+  toggleHistory,
+  remove: removeMacro,
+  rename: renameMacro,
+  use: useMacro,
+  reload: reloadMacros,
+  validate: validateMacro,
+  clearError: clearMacroError,
+} = useDiceRollerMacros(macroAdapter);
 
 // Component-level alerts would break the floating-panel layout, so failures are
 // surfaced as auto-dismissing toasts through the shared notification store.
@@ -144,44 +159,19 @@ const selectProfile = (option: { value: string }) => {
 };
 
 const selectHistoryEntry = (index: number) => {
-  const entry = history.value[index];
-  if (!entry)
-    return;
-  result.value = entry.result;
-  expression.value = entry.result.expression;
-  profileId.value = entry.profileId;
-  error.value = undefined;
-  historyOpen.value = false;
+  if (showHistoryEntry(index))
+    historyOpen.value = false;
 };
 
 const selectMacro = async (id: string) => {
-  const macro = useMacro(id);
-  if (!macro)
+  if (!loadDraft(useMacro(id)))
     return;
-  expression.value = macro.expression;
-  profileId.value = macro.profileId;
-  result.value = undefined;
-  error.value = undefined;
   macrosOpen.value = false;
   await selectExpression();
 };
 
-const isSavedExpression = (candidate: string, candidateProfileId: DiceProfileId) => macros.value.some(macro => canonicalDiceExpression(macro.expression) === canonicalDiceExpression(candidate) && macro.profileId === candidateProfileId);
-
-const currentMacro = computed(() => macros.value.find(macro => canonicalDiceExpression(macro.expression) === canonicalDiceExpression(expression.value) && macro.profileId === profileId.value));
-const saveCurrentMacro = () => {
-  void saveMacro(expression.value, profileId.value);
-};
-const saveHistoryMacro = (index: number) => {
-  const entry = history.value[index];
-  if (!entry)
-    return;
-  const existing = macros.value.find(macro => canonicalDiceExpression(macro.expression) === canonicalDiceExpression(entry.result.expression) && macro.profileId === entry.profileId);
-  if (existing)
-    void removeMacro(existing.id);
-  else
-    void saveMacro(entry.result.expression, entry.profileId);
-};
+const currentMacro = computed(() => findMacro(expression.value, profileId.value));
+const historyBookmarks = computed(() => history.value.map(entry => findMacro(entry.result.expression, entry.profileId)));
 const deleteMacro = (id: string) => {
   void removeMacro(id);
 };
@@ -564,7 +554,7 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
                   <button type="button" class="dice-roller__macro-load" @click="selectHistoryEntry(index)">
                     {{ entry.result.expression }} = {{ entry.result.total }}
                   </button>
-                  <VaButton preset="plain" :icon="isSavedExpression(entry.result.expression, entry.profileId) ? 'bookmark' : 'bookmark_border'" :aria-label="isSavedExpression(entry.result.expression, entry.profileId) ? 'Remove saved expression' : 'Save expression'" @click.stop="saveHistoryMacro(index)" />
+                  <VaButton preset="plain" :icon="historyBookmarks[index] ? 'bookmark' : 'bookmark_border'" :aria-label="historyBookmarks[index] ? 'Remove saved expression' : 'Save expression'" @click.stop="toggleHistory(entry)" />
                 </div>
               </div>
             </section>
@@ -581,8 +571,8 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
             <section class="dice-roller__section" aria-label="Saved macros">
               <div class="dice-roller__section-header">
                 <span class="dice-roller__section-title">Saved macros <span class="dice-roller__section-count">{{ macros.length }}/{{ MAX_SAVED_DICE_MACROS }}</span></span>
-                <VaButton size="small" preset="outlined" :disabled="!!currentMacro || saveDisabled" :aria-label="currentMacro ? 'Already saved' : 'Save current expression'" @click.stop="saveCurrentMacro">
-                  {{ currentMacro ? 'Saved' : 'Save current' }}
+                <VaButton size="small" preset="outlined" :disabled="currentMacro ? macroSaving : saveDisabled" :aria-label="currentMacro ? 'Remove current bookmark' : 'Save current expression'" @click.stop="toggleMacro(expression, profileId)">
+                  {{ currentMacro ? 'Unsave current' : 'Save current' }}
                 </VaButton>
               </div>
               <span v-if="!currentMacro && saveDisabled && !macroSaving" class="dice-roller__save-hint" role="status">{{ saveHint }}</span>

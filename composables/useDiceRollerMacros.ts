@@ -65,9 +65,16 @@ const profiles = {
   dnd5e: Dnd5eProfile,
 } as const;
 
-// Shared canonical form (trim + collapse whitespace) used for macro identity
-// comparisons in this composable and in the DiceRoller UI.
-export const canonicalDiceExpression = (expression: string) => expression.trim().replace(/\s+/g, ' ');
+// The grammar emits plain nodes in stable field order, before profile expansion.
+const bookmarkKey = (expression: string, profileId: DiceProfileId): string | undefined => {
+  try {
+    return JSON.stringify([profileId, parseDiceExpression(expression.trim())]);
+  } catch {
+    // Incomplete drafts never match, even if an old record has the same text.
+    return undefined;
+  }
+};
+
 const unresolvedIntent = (node: ASTNode): 'nimble5e' | 'dnd5e' | undefined => {
   if (node.type === 'NIMBLE_DAMAGE_INTENT')
     return 'nimble5e';
@@ -101,15 +108,11 @@ export const sanitizeDiceRollerMacros = (value: unknown): DiceRollerMacro[] => {
     createdAt: item.createdAt,
     ...(isFiniteNumber(item.lastUsedAt) ? { lastUsedAt: item.lastUsedAt } : {}),
   }));
-  // Deduplicate on read by (canonical expression, profileId) so corrupt/legacy
-  // persisted data cannot render duplicate rows or consume the cap. Retention
-  // rule: keep the most recently used copy — the record with the greatest
-  // lastUsedAt, falling back to createdAt when lastUsedAt is absent; ties keep
-  // the earliest occurrence in the persisted array order. The same rule applies
-  // in save(), which checks duplicates before prepending a new record.
+  // Replacing a winner keeps the first occurrence's slot. Ties keep the first record.
   const byIdentity = new Map<string, DiceRollerMacro>();
   for (const macro of valid) {
-    const key = `${canonicalDiceExpression(macro.expression)}\u0000${macro.profileId}`;
+    const key = bookmarkKey(macro.expression, macro.profileId)
+      ?? `legacy:${macro.profileId}:${macro.expression.replace(/\s+/g, ' ')}`;
     const existing = byIdentity.get(key);
     if (!existing || ((macro.lastUsedAt ?? macro.createdAt) > (existing.lastUsedAt ?? existing.createdAt)))
       byIdentity.set(key, macro);
@@ -178,7 +181,15 @@ export const useDiceRollerMacros = (adapter?: DiceRollerMacroAdapter, initial: D
         operation.resolve(false);
         continue;
       }
-      const next = sanitizeDiceRollerMacros(operation.apply(committed));
+      const applied = operation.apply(committed);
+      // A rebased save can already be satisfied or no longer fit. Neither needs a write.
+      if (applied === committed) {
+        pending.shift();
+        operation.resolve(true);
+        refreshOptimisticState();
+        continue;
+      }
+      const next = sanitizeDiceRollerMacros(applied);
       try {
         await adapter?.save(next);
         // A profile transition may have happened while the adapter was writing.
@@ -213,7 +224,19 @@ export const useDiceRollerMacros = (adapter?: DiceRollerMacroAdapter, initial: D
     return operation;
   };
 
-  const find = (expression: string, profileId: DiceProfileId) => macros.value.find(macro => canonicalDiceExpression(macro.expression) === canonicalDiceExpression(expression) && macro.profileId === profileId);
+  const bookmarks = computed(() => {
+    const index = new Map<string, DiceRollerMacro>();
+    for (const macro of macros.value) {
+      const key = bookmarkKey(macro.expression, macro.profileId);
+      if (key !== undefined)
+        index.set(key, macro);
+    }
+    return index;
+  });
+  const find = (expression: string, profileId: DiceProfileId) => {
+    const key = bookmarkKey(expression, profileId);
+    return key === undefined ? undefined : bookmarks.value.get(key);
+  };
   const save = async (expression: string, profileId: DiceProfileId, label?: string) => {
     // Never queue a write while auth/profile loading is unresolved. A queued write
     // against the temporary empty list could otherwise erase the eventual profile.
@@ -248,10 +271,25 @@ export const useDiceRollerMacros = (adapter?: DiceRollerMacroAdapter, initial: D
     const cleanLabel = label?.trim().slice(0, MAX_DICE_MACRO_LABEL_LENGTH);
     if (cleanLabel)
       macro.label = cleanLabel;
-    const succeeded = await persist(state => [macro, ...state]);
-    return succeeded ? macro : undefined;
+    // A previous optimistic removal may have freed this identity or the last slot.
+    // Recompute the outcome on every replay, including the final committed state.
+    const key = bookmarkKey(macro.expression, profileId);
+    let result: DiceRollerMacro | undefined;
+    const succeeded = await persist((state) => {
+      result = state.find(item => item.profileId === profileId && bookmarkKey(item.expression, profileId) === key);
+      if (result || state.length >= MAX_SAVED_DICE_MACROS)
+        return state;
+      result = macro;
+      return [macro, ...state];
+    });
+    return succeeded ? result : undefined;
   };
   const remove = (id: string) => persist(state => state.filter(macro => macro.id !== id));
+  const toggle = async (expression: string, profileId: DiceProfileId) => {
+    const existing = find(expression, profileId);
+    return existing ? remove(existing.id) : Boolean(await save(expression, profileId));
+  };
+  const toggleHistory = (entry: { result: { expression: string }; profileId: DiceProfileId }) => toggle(entry.result.expression, entry.profileId);
   const rename = (id: string, label: string) => {
     const clean = label.trim().slice(0, MAX_DICE_MACRO_LABEL_LENGTH);
     return persist(state => state.map(macro => macro.id === id ? { ...macro, ...(clean ? { label: clean } : { label: undefined }) } : macro));
@@ -332,6 +370,8 @@ export const useDiceRollerMacros = (adapter?: DiceRollerMacroAdapter, initial: D
     rename,
     use,
     find,
+    toggle,
+    toggleHistory,
     validate: validateDiceMacroExpression,
     reload,
     clearError: () => {

@@ -17,26 +17,17 @@ const diceRollerMock = vi.hoisted(() => ({ roll: vi.fn(), setResult: (_value: un
 
 vi.mock('~/composables/useDiceRoller', async (importOriginal) => {
   const actual = await importOriginal<typeof import('~/composables/useDiceRoller')>();
-  const vue = await import('vue');
   return {
     ...actual,
     useDiceRoller: () => {
-      const rolling = vue.ref(false);
-      const result = vue.ref<RollEvaluationResult | undefined>(undefined);
+      const roller = actual.useDiceRoller();
       diceRollerMock.setResult = (value) => {
-        result.value = value as RollEvaluationResult | undefined;
+        roller.result.value = value as RollEvaluationResult | undefined;
       };
-      return {
-        expression: vue.ref('1d6'),
-        profileId: vue.ref('none'),
-        result,
-        error: vue.ref(undefined),
-        rolling,
-        history: vue.ref([{ result: { expression: '1d4', total: 4 }, profileId: 'none' }]),
-        roll: () => diceRollerMock.roll(rolling),
-        showPrevious: vi.fn(),
-        showNext: vi.fn(),
-      };
+      // Feedback tests can override rolling. Navigation always uses the real roller.
+      if (diceRollerMock.roll.getMockImplementation())
+        roller.roll = () => diceRollerMock.roll(roller.rolling);
+      return roller;
     },
   };
 });
@@ -165,17 +156,18 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = undefined;
   vi.restoreAllMocks();
-  diceRollerMock.roll.mockReset().mockResolvedValue(true);
+  diceRollerMock.roll.mockReset();
   diceRollerMock.setResult(undefined);
   devRouteQuery = {};
 });
 
-const mountRoller = async (initial: DiceRollerMacro[] = [], useRealInput = false) => {
+const mountRoller = async (initial: DiceRollerMacro[] = [], useRealInput = false, onSave?: (macros: DiceRollerMacro[]) => void) => {
   let saved = [...initial];
   const macroAdapter = {
     load: () => saved,
     save: (macros: DiceRollerMacro[]) => {
       saved = macros;
+      onSave?.(macros);
     },
   };
   wrapper = mount(DiceRoller, {
@@ -197,6 +189,13 @@ const mountRoller = async (initial: DiceRollerMacro[] = [], useRealInput = false
   });
   await flushPromises();
   return wrapper;
+};
+
+const rollExpression = async (view: VueWrapper, expression: string) => {
+  const input = view.get('input[aria-label="Dice expression"]');
+  await input.setValue(expression);
+  await input.trigger('keyup.enter');
+  await flushPromises();
 };
 
 const openHistory = async (view: VueWrapper) => {
@@ -230,12 +229,46 @@ describe('diceRoller live roll feedback', () => {
     expect((input.element as HTMLInputElement).value).toBe('unsent draft');
   });
 
+  it('navigates from the selected history row and replaces the parked draft with a saved choice', async () => {
+    const onSave = vi.fn();
+    const view = await mountRoller([{ id: 'saved', expression: '1d20a', profileId: 'dnd5e', createdAt: 1 }], true, onSave);
+    const input = view.get('.dice-roller__input input');
+    const field = input.element as HTMLInputElement;
+    await rollExpression(view, '4');
+    await rollExpression(view, '6');
+    view.getComponent(MenuStub).vm.$emit('selected', { value: 'nimble5e' });
+    await input.setValue('nd 1d6');
+    await openHistory(view);
+    await view.get('.dice-roller__history-menu .dice-roller__macro-row:last-child button').trigger('click');
+    expect(field.value).toBe('4');
+    await input.trigger('keyup.down');
+    expect(field.value).toBe('6');
+    await input.trigger('keyup.down');
+    expect(field.value).toBe('nd 1d6');
+    expect(view.find('[aria-label="Dice profile: Nimble 5e"]').exists()).toBe(true);
+
+    await input.trigger('keyup.up');
+    expect(field.value).toBe('6');
+    await input.trigger('keyup.up');
+    expect(field.value).toBe('4');
+    await view.get('button[aria-label="Saved macros"]').trigger('click');
+    await view.get('.dice-roller__macro-load').trigger('click');
+    await flushPromises();
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, 5]);
+    expect(onSave).toHaveBeenCalledWith([expect.objectContaining({ id: 'saved', lastUsedAt: expect.any(Number) })]);
+    await input.trigger('keyup.down');
+    expect(field.value).toBe('1d20a');
+    expect(view.find('[aria-label="Dice profile: D&D 5e"]').exists()).toBe(true);
+    expect(view.find('[aria-label="No roll yet"]').exists()).toBe(true);
+  });
+
   it('exposes the active System Profile in the profile control tooltip', async () => {
     const view = await mountRoller();
     expect(view.get('[aria-label="Dice profile: No profile"]').attributes('title')).toContain('natural hints follow the selected profile');
   });
 
   it('hints at transient invalid syntax without showing a parse error or blocking the roll action', async () => {
+    diceRollerMock.roll.mockResolvedValue(false);
     const view = await mountRoller();
     const input = view.get('[aria-label="Dice expression"]');
 
@@ -271,6 +304,7 @@ describe('diceRoller live roll feedback', () => {
     expect(diceRollerMock.roll).not.toHaveBeenCalled();
 
     const rollInput = view.get('[aria-label="Dice expression"]');
+    await rollInput.setValue('1d6');
     const roll = rollInput.trigger('keyup.enter');
     await nextTick();
     expect(resultControl.attributes('data-loading')).toBe('true');
@@ -299,6 +333,7 @@ describe('diceRoller live roll feedback', () => {
     });
     const view = await mountRoller();
     const resultControl = view.get('[aria-label="No roll yet"]');
+    await view.get('[aria-label="Dice expression"]').setValue('1d6');
     const roll = view.get('[aria-label="Dice expression"]').trigger('keyup.enter');
     await nextTick();
     expect(resultControl.attributes('data-loading')).toBe('true');
@@ -972,6 +1007,7 @@ describe('diceRoller evaluation rundown', () => {
 describe('diceRoller saved-macro popup actions', () => {
   it('keeps saved macros open through save, rename and delete', async () => {
     const view = await mountRoller();
+    await view.get('[aria-label="Dice expression"]').setValue('1d6');
     await view.get('button[aria-label="Saved macros"]').trigger('click');
     expect(view.text()).toContain('No saved macros yet');
     expect(view.text()).not.toContain('Recent rolls');
@@ -981,7 +1017,7 @@ describe('diceRoller saved-macro popup actions', () => {
     await saveCurrent.trigger('click');
     await flushPromises();
     expect(view.get('.dice-roller__macro-load').text()).toContain('1d6');
-    expect(view.get('[aria-label="Already saved"]').attributes('disabled')).toBeDefined();
+    expect(view.get('[aria-label="Remove current bookmark"]').attributes('disabled')).toBeUndefined();
 
     vi.spyOn(window, 'prompt').mockReturnValue('Renamed macro');
     await view.get('[aria-label="Rename macro"]').trigger('click');
@@ -995,6 +1031,7 @@ describe('diceRoller saved-macro popup actions', () => {
 
   it('keeps history separate while bookmarking and unbookmarking a roll', async () => {
     const view = await mountRoller();
+    await rollExpression(view, '4');
     await openHistory(view);
     expect(view.text()).not.toContain('Saved macros');
 
@@ -1009,8 +1046,34 @@ describe('diceRoller saved-macro popup actions', () => {
     expect(view.find('[aria-label="Save expression"]').exists()).toBe(true);
   });
 
+  it('synchronizes spacing variants while toggling history independently of the active profile', async () => {
+    const original: DiceRollerMacro = { id: 'a', expression: '4 + 2', profileId: 'none', createdAt: 1 };
+    const other: DiceRollerMacro = { ...original, id: 'b', profileId: 'dnd5e' };
+    const save = vi.fn();
+    const view = await mountRoller([original, other], false, save);
+    await rollExpression(view, '4+2');
+    await view.get('[aria-label="Dice expression"]').setValue('4 +2');
+    await view.get('button[aria-label="Saved macros"]').trigger('click');
+    await openHistory(view);
+    expect(view.get('[aria-label="Remove saved expression"]').attributes('data-icon')).toBe('bookmark');
+    await view.get('[aria-label="Remove current bookmark"]').trigger('click');
+    await flushPromises();
+    expect(save).toHaveBeenLastCalledWith([other]);
+    expect(view.get('[aria-label="Save expression"]').attributes('data-icon')).toBe('bookmark_border');
+    await view.get('[aria-label="Save current expression"]').trigger('click');
+    await flushPromises();
+    view.getComponent(MenuStub).vm.$emit('selected', { value: 'dnd5e' });
+    await nextTick();
+    await view.get('[aria-label="Remove saved expression"]').trigger('click');
+    await flushPromises();
+    expect(save).toHaveBeenLastCalledWith([other]);
+    expect(view.find('[aria-label="Remove current bookmark"]').exists()).toBe(true);
+    expect(view.find('[aria-label="Save expression"]').exists()).toBe(true);
+  });
+
   it('allows loading a macro with empty input and closes each menu on selection', async () => {
     const view = await mountRoller([{ id: 'macro-1', expression: '2d6', profileId: 'none', createdAt: 1 }]);
+    await rollExpression(view, '4');
     await view.get('[aria-label="Dice expression"]').setValue('');
     await view.get('button[aria-label="Saved macros"]').trigger('click');
     expect(view.get('[aria-label="Save current expression"]').attributes('disabled')).toBeDefined();
@@ -1021,11 +1084,11 @@ describe('diceRoller saved-macro popup actions', () => {
     expect((view.get('[aria-label="Dice expression"]').element as HTMLInputElement).value).toBe('2d6');
 
     await openHistory(view);
-    const recentRoll = view.findAll('button').find(button => button.text() === '1d4 = 4');
+    const recentRoll = view.findAll('button').find(button => button.text() === '4 = 4');
     expect(recentRoll).toBeDefined();
     await recentRoll!.trigger('click');
     await flushPromises();
     expect(view.find('.dice-roller__history-menu').attributes('data-open')).toBe('false');
-    expect((view.get('[aria-label="Dice expression"]').element as HTMLInputElement).value).toBe('1d4');
+    expect((view.get('[aria-label="Dice expression"]').element as HTMLInputElement).value).toBe('4');
   });
 });

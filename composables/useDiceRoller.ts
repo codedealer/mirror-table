@@ -16,6 +16,12 @@ export const diceProfileOptions: DiceProfileOption[] = [
   { id: 'dnd5e', label: 'D&D 5e', profile: Dnd5eProfile },
 ];
 
+interface RollDraft {
+  expression: string;
+  profileId: DiceProfileId;
+}
+
+const MAX_HISTORY = 50;
 const diceRNG = import.meta.dev ? cryptoRNG : randomOrgRNG;
 
 export const useDiceRoller = () => {
@@ -25,9 +31,10 @@ export const useDiceRoller = () => {
   const error = ref<string>();
   const rolling = ref(false);
 
-  const { history, previous, next, add: addToHistory } = useDiceRollHistory();
-  let isNavigatingHistory = false;
-  let draftExpression = '';
+  const history = ref<{ result: RollEvaluationResult; profileId: DiceProfileId }[]>([]);
+  // A fresh roll starts at 0; a fresh draft starts before the newest entry.
+  let position = -1;
+  let parkedDraft: RollDraft | undefined;
 
   const activeProfile = computed<SystemProfile | undefined>(() => {
     return diceProfileOptions.find(option => option.id === profileId.value)?.profile;
@@ -41,11 +48,14 @@ export const useDiceRoller = () => {
     error.value = undefined;
 
     try {
+      const rolledProfileId = profileId.value;
       const evaluated = await evaluateDiceExpression(expression.value, diceRNG, activeProfile.value);
       result.value = evaluated;
-      addToHistory(evaluated, profileId.value);
-      isNavigatingHistory = false;
-      draftExpression = '';
+      history.value.unshift({ result: evaluated, profileId: rolledProfileId });
+      if (history.value.length > MAX_HISTORY)
+        history.value.pop();
+      position = 0;
+      parkedDraft = undefined;
       return true;
     } catch (err) {
       if (isDiceParseError(err)) {
@@ -61,39 +71,40 @@ export const useDiceRoller = () => {
     }
   };
 
-  const showPrevious = (): boolean => {
-    if (!isNavigatingHistory) {
-      draftExpression = expression.value;
-      isNavigatingHistory = true;
-    }
-
-    const previousResult = previous();
-    if (!previousResult) {
-      isNavigatingHistory = false;
+  const showHistoryEntry = (index: number): boolean => {
+    const entry = history.value[index];
+    if (!entry)
       return false;
-    }
-    result.value = previousResult.result;
-    expression.value = previousResult.result.expression;
-    profileId.value = previousResult.profileId;
+
+    parkedDraft ??= { expression: expression.value, profileId: profileId.value };
+    position = index;
+    expression.value = entry.result.expression;
+    profileId.value = entry.profileId;
+    result.value = entry.result;
     error.value = undefined;
     return true;
   };
 
-  const showNext = (): boolean => {
-    const nextResult = next();
-    if (!nextResult) {
-      if (isNavigatingHistory) {
-        expression.value = draftExpression;
-        isNavigatingHistory = false;
-        draftExpression = '';
-      }
+  const loadDraft = (draft: RollDraft | undefined): boolean => {
+    if (!draft)
       return false;
-    }
-    result.value = nextResult.result;
-    expression.value = nextResult.result.expression;
-    profileId.value = nextResult.profileId;
+
+    position = -1;
+    parkedDraft = undefined;
+    expression.value = draft.expression;
+    profileId.value = draft.profileId;
+    result.value = undefined;
     error.value = undefined;
     return true;
+  };
+
+  const showPrevious = () => showHistoryEntry(Math.min(position + 1, history.value.length - 1));
+
+  const showNext = (): boolean => {
+    if (position > 0)
+      return showHistoryEntry(position - 1);
+    loadDraft(parkedDraft);
+    return false;
   };
 
   return {
@@ -104,6 +115,8 @@ export const useDiceRoller = () => {
     rolling,
     history,
     roll,
+    showHistoryEntry,
+    loadDraft,
     showPrevious,
     showNext,
   };

@@ -1,12 +1,14 @@
 import type { DiceRollerMacro } from '~/models/Dice';
 import type { Profile } from '~/models/types';
 import { describe, expect, it, vi } from 'vitest';
+import { computed, ref } from 'vue';
 import { createDiceRollerMacroAdapter, sanitizeDiceRollerMacros, useDiceRollerMacros, validateDiceMacroExpression } from './useDiceRollerMacros';
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 describe('dice roller macros', () => {
-  vi.stubGlobal('ref', <T>(value: T) => ({ value }));
+  vi.stubGlobal('ref', ref);
+  vi.stubGlobal('computed', computed);
   vi.stubGlobal('onMounted', () => undefined);
   it('wires normal rollers to the user store while injected adapters take precedence', async () => {
     const saved: DiceRollerMacro[][] = [];
@@ -123,6 +125,106 @@ describe('dice roller macros', () => {
     ]);
     expect(capped).toHaveLength(20);
     expect(capped.filter(item => item.expression === '1d8')).toHaveLength(1);
+  });
+
+  it('keeps the winning spelling and first slot before the cap, cleaning persistence only on a change', async () => {
+    const winner: DiceRollerMacro = { id: 'win', label: 'Damage', expression: '2d6  + 3', profileId: 'none', createdAt: 1, lastUsedAt: 12 };
+    const other: DiceRollerMacro = { id: 'other', expression: '2d6+3', profileId: 'dnd5e', createdAt: 9 };
+    const fillers = Array.from({ length: 18 }, (_, i) => ({ ...other, id: `f${i}`, expression: String(i) }));
+    const save = vi.fn();
+    const roller = useDiceRollerMacros({
+      load: () => [
+        { ...winner, id: 'old', expression: '2d6+3', lastUsedAt: 3 },
+        other,
+        ...fillers,
+        { ...winner, expression: ` ${winner.expression} ` },
+        { ...winner, id: 'tie', expression: '2d6 +3', createdAt: 12, lastUsedAt: undefined },
+      ],
+      save,
+    });
+    await roller.reload();
+    expect(roller.macros.value).toEqual([winner, other, ...fillers]);
+    expect(await roller.save('2d6+ 3', 'none', 'Replacement')).toEqual(winner);
+    expect(roller.find('2d6 + 3', 'nimble5e')).toBeUndefined();
+    expect(await roller.save('1d4', 'none')).toBeUndefined();
+    expect(save).not.toHaveBeenCalled();
+    expect(await roller.toggle('2d6 + 3', 'dnd5e')).toBe(true);
+    expect(save).toHaveBeenCalledWith([winner, ...fillers]);
+  });
+
+  it('matches ordered parser nodes, not equivalent rolls or expanded intent', async () => {
+    const roller = useDiceRollerMacros();
+    const saved = await roller.save('2d6+3', 'none');
+    expect(saved).toBeDefined();
+    expect(roller.find('raw: (2d6 + 3)', 'none')).toEqual(saved);
+    expect(roller.find('3+2d6', 'none')).toBeUndefined();
+    await roller.save('2d6', 'none');
+    expect(roller.find('1d6+1d6', 'none')).toBeUndefined();
+    await roller.save('1d20a', 'dnd5e');
+    expect(roller.find('1d20a1', 'dnd5e')).toBeDefined();
+    expect(roller.find('2d20kh1', 'dnd5e')).toBeUndefined();
+    await roller.save('2d20k1', 'dnd5e');
+    expect(roller.find('2d20kh1', 'dnd5e')).toBeDefined();
+    expect(roller.find('2d20kl1', 'dnd5e')).toBeUndefined();
+    expect(await roller.save('1d20a', 'none')).toBeUndefined();
+    expect(roller.error.value).toContain('D&D 5e');
+  });
+
+  it('keeps legacy records removable by ID without matching invalid drafts', async () => {
+    const legacy: DiceRollerMacro = { id: 'legacy', expression: '2d6  +', profileId: 'none', createdAt: 3 };
+    const other: DiceRollerMacro = { ...legacy, id: 'other', profileId: 'nimble5e' };
+    const save = vi.fn();
+    const roller = useDiceRollerMacros({ save }, [legacy, { ...legacy, id: 'dup', expression: '2d6 +' }, other]);
+    expect(roller.macros.value).toEqual([legacy, other]);
+    expect(roller.find('2d6 +', 'none')).toBeUndefined();
+    expect(roller.error.value).toBeUndefined();
+    expect(await roller.toggle('2d6 +', 'none')).toBe(false);
+    expect(save).not.toHaveBeenCalled();
+    await roller.remove(legacy.id);
+    expect(save).toHaveBeenCalledWith([other]);
+  });
+
+  it('rolls back a history removal, rebases a queued save and retries only the intended profile', async () => {
+    const first: DiceRollerMacro = { id: 'a', expression: '2d6 + 3', profileId: 'none', createdAt: 1 };
+    const other: DiceRollerMacro = { ...first, id: 'b', expression: '2d6+ 3', profileId: 'dnd5e' };
+    const save = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const roller = useDiceRollerMacros({ load: () => [first, other], save });
+    await roller.reload();
+    const entry = { result: { expression: '2d6+3' }, profileId: 'none' as const };
+    const removal = roller.toggleHistory(entry);
+    expect(roller.find('2d6+3', 'none')).toBeUndefined();
+    expect(roller.find('2d6+3', 'dnd5e')).toEqual(other);
+    const queued = roller.save('1d4', 'none');
+    expect(await removal).toBe(false);
+    const added = await queued;
+    expect(added).toBeDefined();
+    expect(roller.find('2d6+3', 'none')).toEqual(first);
+    expect(save).toHaveBeenLastCalledWith([added, first, other]);
+    expect(await roller.toggleHistory(entry)).toBe(true);
+    expect(roller.macros.value).toEqual([added, other]);
+    expect(save).toHaveBeenLastCalledWith([added, other]);
+  });
+
+  it.each([
+    { expression: '2d6+3', saved: true },
+    { expression: '1d8', saved: false },
+  ])('rechecks a queued $expression history save when a failed removal restores a full list', async ({ expression, saved }) => {
+    const original: DiceRollerMacro = { id: 'a', label: 'Damage', expression: '2d6 + 3', profileId: 'none', createdAt: 1, lastUsedAt: 2 };
+    const other: DiceRollerMacro = { ...original, id: 'b', profileId: 'dnd5e' };
+    const fillers = Array.from({ length: 18 }, (_, i) => ({ ...other, id: `f${i}`, expression: String(i) }));
+    const full = [original, ...fillers, other];
+    const save = vi.fn().mockRejectedValueOnce(new Error('offline'));
+    const roller = useDiceRollerMacros({ load: () => full, save });
+    await roller.reload();
+    const removal = roller.toggle('2d6+3', 'none');
+    const queued = roller.toggleHistory({ result: { expression }, profileId: 'none' });
+    expect(roller.find(expression, 'none')?.expression).toBe(expression);
+    expect(await removal).toBe(false);
+    expect(await queued).toBe(saved);
+    expect(roller.macros.value).toEqual(full);
+    expect(roller.find('2d6+3', 'none')).toEqual(original);
+    expect(roller.find('2d6+3', 'dnd5e')).toEqual(other);
+    expect(save).toHaveBeenCalledOnce();
   });
 
   it('rejects empty IDs and non-finite timestamps at the persistence boundary', () => {

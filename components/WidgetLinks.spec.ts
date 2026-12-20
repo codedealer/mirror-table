@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import type { Ref } from 'vue';
+import type { DriveWidget } from '~/models/types';
 import type { WidgetLink, WidgetTarget } from '~/models/WidgetLink';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
@@ -8,6 +9,7 @@ import { computed, defineComponent, h, nextTick, onScopeDispose, reactive, ref, 
 import { WidgetNimbleGroupActorPlayerFactory } from '~/models/NimbleGroup';
 import { AssetPropertiesKinds, DataRetrievalStrategies, isDriveAsset, ModalWindowStatus, TableModes } from '~/models/types';
 import { WindowFactory } from '~/models/Window';
+import { useDriveSearchStore } from '~/stores/drive-tree-search-store';
 import { useWindowStore } from '~/stores/window-store';
 import AssetWidgetLinkRow from './AssetWidgetLinkRow.vue';
 import AssetWidgetLinks from './AssetWidgetLinks.vue';
@@ -67,7 +69,17 @@ const links = ref<WidgetLink[]>([]);
 const table = reactive({ mode: 'own' });
 const addAsset = vi.fn();
 const addScreen = vi.fn();
-const search = vi.fn();
+const widgetFile = (widget: typeof widgets[number]): DriveWidget => ({
+  id: widget.fileId,
+  name: 'Lanterns',
+  loading: false,
+  loadedAt: 0,
+  originalFilename: '',
+  ownedByMe: true,
+  shared: false,
+  trashed: false,
+  appProperties: { type: 'widget', template: widget.template, firestoreId: widget.id },
+});
 const asset = (id: string) => ({ id, name: id, appProperties: { type: 'asset', kind: 'complex', preview: avatar as typeof avatar | null }, capabilities: { canDownload: true } });
 const files = reactive<Record<string, ReturnType<typeof asset>>>({});
 const ledger = {
@@ -108,7 +120,7 @@ beforeEach(() => {
     useSceneStore: () => ({ addAsset, addScreen }),
     useUserStore: () => ({ user: { uid: 'owner' } }),
     useDriveTreeStore: () => ({}),
-    useDriveSearchStore: () => ({ promptToSearch: search }),
+    useDriveSearchStore,
     useWindowContextActions: () => ({ actions: [] }),
     useWidgetStore: () => ({ getWidget, observeOwnedWidget: (id: string) => computed(() => getWidget(id)) }),
     useDriveFile: (id: Ref<string>) => ({ file: computed(() => id.value === 'drive-md' ? { name: 'Field notes.md' } : files[id.value]) }),
@@ -121,17 +133,35 @@ afterEach(() => {
 });
 
 describe('owner widget links', () => {
+  it('releases the link button silently on replacement and dismissal', async () => {
+    const view = windowView();
+    const button = view.get('[aria-label="Link widget or actor"]');
+    const store = useDriveSearchStore();
+    await button.trigger('click');
+    expect(button.attributes('disabled')).toBeDefined();
+    const old = store.activeSearch!;
+    store.showSearchModal();
+    await flushPromises();
+    expect(button.attributes('disabled')).toBeUndefined();
+    await button.trigger('click');
+    old.select(widgetFile(markdown));
+    store.activeSearch!.cancel();
+    await flushPromises();
+    expect(button.attributes('disabled')).toBeUndefined();
+    expect(view.find('[role="status"]').exists()).toBe(false);
+    expect(links.value).toEqual([]);
+    view.unmount();
+  });
+
   it('distinguishes existing links and cancels actor selection without changing the list', async () => {
     links.value = targets.map(target => ({ ...target, assetId: target.kind === 'markdown' ? 'asset' : 'other' }));
     const view = windowView();
-    const file = (widget: typeof widgets[number]) => ({ name: 'Lanterns', appProperties: { type: 'widget', template: widget.template, firestoreId: widget.id } });
-    search.mockImplementationOnce(async (_, status) => {
-      expect(status(file(markdown))).toBe('Linked here');
-      expect(status(file(candela))).toBe('Linked to another asset');
-      expect(status(file(group))).toBe('');
-      return file(group);
-    });
     await view.get('[aria-label="Link widget or actor"]').trigger('click');
+    const picker = useDriveSearchStore().activeSearch!;
+    expect(picker.status?.(widgetFile(markdown))).toBe('Linked here');
+    expect(picker.status?.(widgetFile(candela))).toBe('Linked to another asset');
+    expect(picker.status?.(widgetFile(group))).toBe('');
+    picker.select(widgetFile(group));
     await flushPromises();
     const modal = view.get('[role="dialog"]');
     expect(modal.text()).toContain('Lanterns');
@@ -146,8 +176,8 @@ describe('owner widget links', () => {
   it('selects all templates, shows metadata only, focuses existing editors and unlinks just one association', async () => {
     const view = windowView();
     for (const widget of widgets) {
-      search.mockResolvedValueOnce({ id: widget.fileId, appProperties: { type: 'widget', template: widget.template, firestoreId: widget.id } });
       await view.get('[aria-label="Link widget or actor"]').trigger('click');
+      useDriveSearchStore().activeSearch!.select(widgetFile(widget));
       await flushPromises();
     }
     expect(view.findAll('.widget-links article')).toHaveLength(2);
