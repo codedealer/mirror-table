@@ -1,5 +1,19 @@
 # Mirror Table UI
 
+## Design priorities
+
+Design for Owner mode first. The Scene stage occupies most of the screen, so keep surrounding controls compact. Prioritize the information owners need most and preserve a clear visual hierarchy. Use the dev-prototype lab to experiment with layouts.
+
+Prefer Vuestic components over plain HTML. Build a custom component only when Vuestic’s customization options cannot meet the need.
+
+## Dialogs and notifications
+
+Use Vuestic components for dialogs and notifications. For small edits such as renaming a saved macro, prefer inline Vuestic controls over a modal. Never use native `alert()`, `confirm()`, or `prompt()`, or suppress ESLint’s `no-alert` rule.
+
+## Keyboard shortcuts
+
+Hotkeys must work regardless of keyboard layout. Use `KeyboardEvent.code` for physical shortcuts, following the existing hotkey handlers.
+
 ## Typography
 
 At `0.875rem` (14px) and below, use `font-weight: 400` for UI text, including section headings and list item titles. Semibold and bold strokes make small letters harder to distinguish. Use size, spacing, and contrast to establish hierarchy instead.
