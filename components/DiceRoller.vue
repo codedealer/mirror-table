@@ -2,7 +2,7 @@
 import type { DiceProfileId, DiceRollerMacro, EvaluationTraceNode, RandomGenerator } from '~/models/Dice';
 import { diceProfileOptions, useDiceRoller } from '~/composables/useDiceRoller';
 import { createDiceRollerMacroAdapter, type DiceRollerMacroAdapter, useDiceRollerMacros } from '~/composables/useDiceRollerMacros';
-import { MAX_SAVED_DICE_MACROS } from '~/models/Dice';
+import { MAX_DICE_MACRO_LABEL_LENGTH, MAX_SAVED_DICE_MACROS } from '~/models/Dice';
 import { evaluateDiceExpression } from '~/utils/dice-evaluator';
 import { Dnd5eProfile, NimbleProfile } from '~/utils/dice-lowering';
 import { parseDiceExpression } from '~/utils/dice-parser';
@@ -146,14 +146,6 @@ const profileMenuOptions = computed(() => diceProfileOptions.map(option => ({
   rightIcon: profileId.value === option.id ? 'check' : undefined,
 })));
 
-const saveValidationError = computed(() => validateMacro(expression.value, profileId.value));
-const saveDisabled = computed(() => Boolean(saveValidationError.value) || macros.value.length >= MAX_SAVED_DICE_MACROS || macroSaving.value);
-const saveHint = computed(() => {
-  if (macros.value.length >= MAX_SAVED_DICE_MACROS)
-    return `${MAX_SAVED_DICE_MACROS} saved macros maximum`;
-  return saveValidationError.value ?? 'Save current expression';
-});
-
 const selectProfile = (option: { value: string }) => {
   profileId.value = option.value as typeof profileId.value;
 };
@@ -171,15 +163,39 @@ const selectMacro = async (id: string) => {
 };
 
 const currentMacro = computed(() => findMacro(expression.value, profileId.value));
+const validMacroExpression = computed(() => !validateMacro(expression.value, profileId.value));
+const macroLimitReached = computed(() => !currentMacro.value && macros.value.length >= MAX_SAVED_DICE_MACROS);
+const bookmarkAction = computed(() => currentMacro.value ? 'Remove current bookmark' : 'Save current expression');
 const historyBookmarks = computed(() => history.value.map(entry => findMacro(entry.result.expression, entry.profileId)));
 const deleteMacro = (id: string) => {
   void removeMacro(id);
 };
-const renameMacroPrompt = (macro: DiceRollerMacro) => {
-  // eslint-disable-next-line no-alert
-  const label = window.prompt('Macro label', macro.label ?? macro.expression);
-  if (label !== null)
-    void renameMacro(macro.id, label);
+const macroDraft = ref<{ id: string; label: string }>();
+watch(macrosOpen, (open) => {
+  if (!open)
+    macroDraft.value = undefined;
+});
+
+const startRename = async (macro: DiceRollerMacro, event: MouseEvent) => {
+  const row = (event.currentTarget as HTMLElement).parentElement;
+  macroDraft.value = { id: macro.id, label: macro.label ?? '' };
+  await nextTick();
+  const input = row?.querySelector('input');
+  if (input) {
+    // Vuestic's maxLength prop only configures the counter.
+    input.maxLength = MAX_DICE_MACRO_LABEL_LENGTH;
+    input.focus();
+    input.select();
+  }
+};
+
+const finishRename = async (event: Event, save = false) => {
+  const row = (event.currentTarget as HTMLElement).closest('.dice-roller__macro-row');
+  if (save && macroDraft.value)
+    void renameMacro(macroDraft.value.id, macroDraft.value.label);
+  macroDraft.value = undefined;
+  await nextTick();
+  row?.querySelector<HTMLElement>('.dice-roller__rename-button')?.focus();
 };
 
 const physicalKeyMap: Record<string, { unshifted: string; shifted: string }> = Object.fromEntries([
@@ -571,21 +587,32 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
             <section class="dice-roller__section" aria-label="Saved macros">
               <div class="dice-roller__section-header">
                 <span class="dice-roller__section-title">Saved macros <span class="dice-roller__section-count">{{ macros.length }}/{{ MAX_SAVED_DICE_MACROS }}</span></span>
-                <VaButton size="small" preset="outlined" :disabled="currentMacro ? macroSaving : saveDisabled" :aria-label="currentMacro ? 'Remove current bookmark' : 'Save current expression'" @click.stop="toggleMacro(expression, profileId)">
-                  {{ currentMacro ? 'Unsave current' : 'Save current' }}
-                </VaButton>
               </div>
-              <span v-if="!currentMacro && saveDisabled && !macroSaving" class="dice-roller__save-hint" role="status">{{ saveHint }}</span>
               <span v-if="macros.length === 0" class="dice-roller__empty">No saved macros yet</span>
               <div v-else class="dice-roller__macro-list">
                 <div v-for="macro in macros" :key="macro.id" class="dice-roller__macro-row">
-                  <button type="button" class="dice-roller__macro-load" @click="selectMacro(macro.id)">
-                    <span>{{ macro.label || macro.expression }}</span>
-                    <code v-if="macro.label">{{ macro.expression }}</code>
-                    <small v-if="macro.profileId !== 'none'">{{ diceProfileOptions.find(option => option.id === macro.profileId)?.label }}</small>
-                  </button>
-                  <VaButton preset="plain" icon="edit" aria-label="Rename macro" @click.stop="renameMacroPrompt(macro)" />
-                  <VaButton preset="plain" icon="delete" aria-label="Delete macro" @click.stop="deleteMacro(macro.id)" />
+                  <form
+                    v-if="macroDraft?.id === macro.id"
+                    class="dice-roller__macro-editor"
+                    @submit.prevent="finishRename($event, true)"
+                    @keydown.esc.stop="finishRename($event)"
+                  >
+                    <div class="dice-roller__macro-name">
+                      <VaInput v-model="macroDraft.label" name="label" input-aria-label="Macro label" placeholder="Macro name" />
+                      <code>{{ macro.expression }}</code>
+                    </div>
+                    <VaButton type="submit" preset="plain" icon="check" aria-label="Save macro label" />
+                    <VaButton type="button" preset="plain" icon="close" aria-label="Cancel rename" @click.stop="finishRename($event)" />
+                  </form>
+                  <template v-else>
+                    <button type="button" class="dice-roller__macro-load" @click="selectMacro(macro.id)">
+                      <span>{{ macro.label || macro.expression }}</span>
+                      <code v-if="macro.label">{{ macro.expression }}</code>
+                      <small v-if="macro.profileId !== 'none'">{{ diceProfileOptions.find(option => option.id === macro.profileId)?.label }}</small>
+                    </button>
+                    <VaButton class="dice-roller__rename-button" preset="plain" icon="edit" aria-label="Rename macro" @click.stop="startRename(macro, $event)" />
+                    <VaButton preset="plain" icon="delete" aria-label="Delete macro" @click.stop="deleteMacro(macro.id)" />
+                  </template>
                 </div>
               </div>
             </section>
@@ -615,7 +642,23 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
         @keyup.enter="rollAndSelectExpression"
         @keyup.up="showPrevious"
         @keyup.down="showNext"
-      />
+      >
+        <template #appendInner>
+          <VaButton
+            v-if="validMacroExpression"
+            type="button"
+            size="small"
+            preset="plain"
+            :icon="currentMacro ? 'bookmark' : 'bookmark_border'"
+            :aria-label="bookmarkAction"
+            :title="macroLimitReached ? 'Saved macros full' : bookmarkAction"
+            :disabled="macroSaving || macroLimitReached"
+            @keydown.stop
+            @keyup.stop
+            @click.stop="toggleMacro(expression, profileId)"
+          />
+        </template>
+      </VaInput>
 
       <VaDivider vertical style="align-self:normal; margin-block:5px" />
 
@@ -928,17 +971,18 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
   letter-spacing: normal;
 }
 
-.dice-roller__save-hint {
-  font-size: 0.8rem;
-  opacity: 0.75;
-  overflow-wrap: anywhere;
-}
-
 .dice-roller__macro-list {
   display: flex;
   flex-direction: column;
 }
 
+.dice-roller__macro-editor,
+.dice-roller__macro-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.dice-roller__macro-editor,
 .dice-roller__macro-row {
   display: flex;
   align-items: center;
@@ -974,6 +1018,12 @@ defineExpose({ loadDeterministicResult, clearDeterministicResult });
   outline: none;
 }
 
+.dice-roller__macro-name code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.dice-roller__macro-name code,
 .dice-roller__macro-load code,
 .dice-roller__macro-load small {
   opacity: 0.7;

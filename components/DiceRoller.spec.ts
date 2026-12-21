@@ -50,7 +50,7 @@ const DropdownStub = defineComponent({
         emit('update:modelValue', value);
     };
     return () => h('div', { 'class': 'dropdown', 'data-open': String(isOpen.value) }, [
-      h('div', { class: 'dropdown-anchor', onClick: () => setOpen(true) }, slots.anchor?.()),
+      h('div', { class: 'dropdown-anchor', onClick: () => setOpen(!props.modelValue) }, slots.anchor?.()),
       isOpen.value
         ? h('div', {
             class: 'dropdown-content',
@@ -70,7 +70,7 @@ const ButtonStub = defineComponent({
     return () => h('button', {
       ...attrs,
       'class': props.class,
-      'type': 'button',
+      'type': attrs.type ?? 'button',
       'disabled': props.disabled,
       'aria-busy': String(Boolean(props.loading)),
       'data-loading': String(Boolean(props.loading)),
@@ -171,6 +171,7 @@ const mountRoller = async (initial: DiceRollerMacro[] = [], useRealInput = false
     },
   };
   wrapper = mount(DiceRoller, {
+    attachTo: document.body,
     props: { macroAdapter },
     global: {
       components: useRealInput ? { VaInput } : {},
@@ -275,7 +276,6 @@ describe('diceRoller live roll feedback', () => {
     await input.setValue('1d6+');
     expect(input.classes()).toContain('dice-roller__input--invalid');
     expect(view.find('[role="alert"]').exists()).toBe(false);
-    expect(view.find('.dice-roller__save-hint').exists()).toBe(false);
 
     await input.trigger('keyup.enter');
     expect(diceRollerMock.roll).toHaveBeenCalledOnce();
@@ -1005,22 +1005,54 @@ describe('diceRoller evaluation rundown', () => {
 });
 
 describe('diceRoller saved-macro popup actions', () => {
-  it('keeps saved macros open through save, rename and delete', async () => {
-    const view = await mountRoller();
-    await view.get('[aria-label="Dice expression"]').setValue('1d6');
+  it('discards unsaved labels on Escape, cancel and dropdown close', async () => {
+    const save = vi.fn();
+    const view = await mountRoller([{ id: 'm', expression: '2d6', label: 'Damage', profileId: 'none', createdAt: 1 }], true, save);
+    const toggle = view.get('button[aria-label="Saved macros"]');
+    await toggle.trigger('click');
+    for (const action of ['escape', 'cancel', 'close']) {
+      await view.get('[aria-label="Rename macro"]').trigger('click');
+      const input = view.get<HTMLInputElement>('input[aria-label="Macro label"]');
+      expect(input.element.value).toBe('Damage');
+      expect(input.element.maxLength).toBe(48);
+      expect(document.activeElement).toBe(input.element);
+      await input.setValue('Draft');
+      if (action === 'escape') {
+        await input.trigger('keydown', { key: 'Escape', code: 'Escape' });
+      } else if (action === 'cancel') {
+        await view.get('[aria-label="Cancel rename"]').trigger('click');
+      } else {
+        await toggle.trigger('click');
+        await toggle.trigger('click');
+      }
+      expect(view.get('.dice-roller__macro-load').text()).toContain('Damage');
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('shows the in-field bookmark only for valid expressions and keeps rename and delete in the menu', async () => {
+    const view = await mountRoller([], true);
+    const input = view.get('.dice-roller__input input');
+    const bookmark = '.dice-roller__input .va-input-wrapper__append-inner button';
+    expect(view.find(bookmark).exists()).toBe(false);
+    await input.setValue('1d6+');
+    expect(view.find(bookmark).exists()).toBe(false);
+    await input.setValue('1d6');
+    expect(view.get(bookmark).attributes('aria-label')).toBe('Save current expression');
+    expect(view.get(bookmark).attributes('data-icon')).toBe('bookmark_border');
+    await view.get(bookmark).trigger('click');
+    await flushPromises();
+    expect(view.get(bookmark).attributes('data-icon')).toBe('bookmark');
+    expect(view.get(bookmark).attributes('aria-label')).toBe('Remove current bookmark');
     await view.get('button[aria-label="Saved macros"]').trigger('click');
-    expect(view.text()).toContain('No saved macros yet');
+    expect(view.get('.dice-roller__macro-load').text()).toContain('1d6');
     expect(view.text()).not.toContain('Recent rolls');
 
-    const saveCurrent = view.get('[aria-label="Save current expression"]');
-    expect(saveCurrent.text()).toBe('Save current');
-    await saveCurrent.trigger('click');
-    await flushPromises();
-    expect(view.get('.dice-roller__macro-load').text()).toContain('1d6');
-    expect(view.get('[aria-label="Remove current bookmark"]').attributes('disabled')).toBeUndefined();
-
-    vi.spyOn(window, 'prompt').mockReturnValue('Renamed macro');
     await view.get('[aria-label="Rename macro"]').trigger('click');
+    expect(view.get('input[name="label"]').attributes('placeholder')).toBe('Macro name');
+    expect(view.get('.dice-roller__macro-name code').text()).toBe('1d6');
+    await view.get('input[name="label"]').setValue('Renamed macro');
+    await view.get('[aria-label="Save macro label"]').trigger('click');
     await flushPromises();
     expect(view.get('.dice-roller__macro-load').text()).toContain('Renamed macro');
 
@@ -1050,10 +1082,9 @@ describe('diceRoller saved-macro popup actions', () => {
     const original: DiceRollerMacro = { id: 'a', expression: '4 + 2', profileId: 'none', createdAt: 1 };
     const other: DiceRollerMacro = { ...original, id: 'b', profileId: 'dnd5e' };
     const save = vi.fn();
-    const view = await mountRoller([original, other], false, save);
+    const view = await mountRoller([original, other], true, save);
     await rollExpression(view, '4+2');
-    await view.get('[aria-label="Dice expression"]').setValue('4 +2');
-    await view.get('button[aria-label="Saved macros"]').trigger('click');
+    await view.get('input[aria-label="Dice expression"]').setValue('4 +2');
     await openHistory(view);
     expect(view.get('[aria-label="Remove saved expression"]').attributes('data-icon')).toBe('bookmark');
     await view.get('[aria-label="Remove current bookmark"]').trigger('click');
@@ -1076,7 +1107,8 @@ describe('diceRoller saved-macro popup actions', () => {
     await rollExpression(view, '4');
     await view.get('[aria-label="Dice expression"]').setValue('');
     await view.get('button[aria-label="Saved macros"]').trigger('click');
-    expect(view.get('[aria-label="Save current expression"]').attributes('disabled')).toBeDefined();
+    expect(view.find('[aria-label="Save current expression"]').exists()).toBe(false);
+    expect(view.text()).not.toContain('Enter an expression to save');
 
     await view.get('.dice-roller__macro-load').trigger('click');
     await flushPromises();
