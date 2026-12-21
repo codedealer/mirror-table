@@ -4,7 +4,6 @@ import { CanvasLayers, SessionExplorer, TableExplorer, TableWidgets } from '#com
 import { onClickOutside, useCssVar } from '@vueuse/core';
 import { DynamicPanelContentTypes, TableModes } from '~/models/types';
 import { useDynamicPanelStore } from '~/stores/dynamic-panel-store';
-import { useRightPanelStore } from '~/stores/right-panel-store';
 
 const props = defineProps<{
   name: DynamicPanelModelType;
@@ -52,23 +51,9 @@ const classes = computed(() => {
 
 const sidebar = ref(null);
 
-const panelOffset = useCssVar(`--dynamic-panel-offset-${props.name}`, sidebar);
-
-const layoutStore = useLayoutStore();
-
-if (props.name === DynamicPanelModelTypes.RIGHT) {
-  const rightPanelStore = useRightPanelStore();
-
-  const { sideBarMinimized } = storeToRefs(rightPanelStore);
-
-  watchEffect(() => {
-    if (layoutStore.toolbarEnabled) {
-      panelOffset.value = sideBarMinimized.value ? '0' : '256';
-    } else {
-      panelOffset.value = '0';
-    }
-  });
-} else {
+if (props.name === DynamicPanelModelTypes.LEFT) {
+  const layoutStore = useLayoutStore();
+  const panelOffset = useCssVar('--dynamic-panel-offset-left', sidebar);
   watchEffect(() => {
     panelOffset.value = layoutStore.toolbarEnabled ? '48' : '0';
   });
@@ -94,7 +79,7 @@ onClickOutside(sidebar, () => {
     ref="sidebar"
     :minimized="!models[name]"
     minimized-width="0"
-    width="18rem"
+    width="var(--dynamic-panel-width)"
     :animated="name"
     :class="classes"
     class="dynamic-panel"

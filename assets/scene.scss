@@ -54,7 +54,7 @@
 .canvas-zoom-control {
   position: absolute;
   top: 0.75rem;
-  right: 1.5rem;
+  right: calc(var(--drive-offset, 0px) + var(--tools-offset, 0px) + 1.5rem);
   z-index: 1;
   display: flex;
   align-items: center;
@@ -77,7 +77,7 @@
 
 @media (max-width: 600px) {
   .canvas-zoom-control {
-    right: 0;
+    right: calc(var(--drive-offset, 0px) + var(--tools-offset, 0px));
 
     .va-button {
       min-width: 1.25rem;
