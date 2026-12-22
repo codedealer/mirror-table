@@ -5,6 +5,12 @@ minimumReleaseAge: 1440
 overrides:
   '@vuestic/nuxt>nuxt': ^4.7.1
   '@vuestic/nuxt>@nuxt/kit': ^4.7.1
+  # Security fixes outside the parents' ranges. Leave ESLint's minimatch 3 alone.
+  minimatch@>=7 <11.0.8: ^11.0.21
+  js-beautify>glob: ^14.0.9
+  '@mapbox/node-pre-gyp>tar': ^8.1.12
+  # Firebase Admin 13's Google clients require CommonJS; uuid 12+ is ESM-only.
+  uuid@9: ^11.1.1
 
 allowBuilds:
   '@firebase/util': true
