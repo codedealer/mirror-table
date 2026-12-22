@@ -44,11 +44,7 @@ export default defineNuxtConfig({
     '@pinia/nuxt',
     '@vuestic/nuxt',
   ],
-  routeRules: {
-    /*'/': { prerender: true },*/
-    '/d': { ssr: false },
-    '/g/**': { ssr: false },
-  },
+  ssr: false,
   runtimeConfig: {
     fbServiceAccount: process.env.FB_SERVICE_ACCOUNT,
     clientSecret: process.env.CLIENT_SECRET,
