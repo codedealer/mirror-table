@@ -7,3 +7,7 @@
 ## UI practices
 
 Read and follow [DESIGN.md](DESIGN.md) before designing or changing the UI.
+
+## Commits
+
+Use Conventional Commits: `<type>(<optional scope>): <short imperative summary>`. For example, `fix(deps): update vulnerable transitive dependencies` or `docs: clarify commit conventions`.
