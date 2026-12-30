@@ -29,8 +29,10 @@ const {
   strategy: DataRetrievalStrategies.RECENT,
 });
 
+const saving = ref(false);
 const isLoading = computed(() => (
-  props.window.status === ModalWindowStatus.LOADING
+  saving.value
+  || props.window.status === ModalWindowStatus.LOADING
   || file.value?.loading
   || imageLoading.value
 ));
@@ -38,12 +40,24 @@ const isLoading = computed(() => (
 const isTrashed = computed(() => !!file.value?.trashed);
 const isDisabled = computed(() => isLoading.value || isTrashed.value);
 
+const expanded = ref(false);
 const body = ref('');
 
-// update the editor when the media is downloaded
-watchEffect(() => {
-  body.value = props.media?.data ?? '';
-});
+// A successful save briefly clears the media while Drive refreshes its checksum.
+// Keep the editor mounted during that gap so the echo preserves undo and focus.
+const ready = ref(false);
+const source = computed(() => props.media?.id === props.window.id ? props.media.data : undefined);
+watch([() => props.window.id, source], ([id, data], [previous]) => {
+  if (id !== previous) {
+    ready.value = false;
+    expanded.value = false;
+    body.value = '';
+  }
+  if (data !== undefined) {
+    ready.value = true;
+    body.value = data;
+  }
+}, { immediate: true });
 
 const windowStore = useWindowStore();
 
@@ -118,18 +132,23 @@ const updatePreviewProperties = (assetProperties: AssetProperties) => {
   return assetProperties;
 };
 
+const saveDisabled = computed(() => !file.value || isDisabled.value
+  || (ready.value && source.value === undefined) || props.window.status === ModalWindowStatus.SYNCED);
+
 const submit = async () => {
-  if (!file.value || isDisabled.value || imageLoading.value) {
+  if (!file.value || saveDisabled.value) {
     return;
   }
 
   if (!validate()) {
+    expanded.value = false;
     const notificationStore = useNotificationStore();
     notificationStore.error('Please fix the errors in the form');
     return;
   }
 
   try {
+    saving.value = true;
     windowStore.setWindowStatus(props.window, ModalWindowStatus.LOADING);
 
     const appProperties = structuredClone(toRaw(file.value.appProperties)) as AssetProperties;
@@ -145,7 +164,7 @@ const submit = async () => {
     // file needs to be sent only if the body has changed
     let blob: File | undefined;
     // check if the editor is dirty
-    if (props.media && body.value !== props.media.data) {
+    if (source.value !== undefined && body.value !== source.value) {
       blob = new File(
         [body.value],
         fileName.value,
@@ -171,19 +190,22 @@ const submit = async () => {
     notificationStore.error(extractErrorMessage(e));
 
     windowStore.setWindowStatus(props.window, ModalWindowStatus.ERROR);
+  } finally {
+    saving.value = false;
   }
 };
 </script>
 
 <template>
-  <div class="markdown-form-container">
+  <div class="markdown-form-container" :class="{ 'asset-writing': expanded }">
     <va-form
       ref="windowForm"
       tag="form"
       class="vertical-form window-form markdown-form"
+      @invalid.capture="expanded = false"
       @submit.prevent="submit"
     >
-      <div class="horizontal-control">
+      <div v-show="!expanded" class="horizontal-control">
         <va-input
           v-model="fileName"
           name="title"
@@ -208,6 +230,7 @@ const submit = async () => {
 
       <div
         v-if="file?.appProperties?.kind !== AssetPropertiesKinds.TEXT"
+        v-show="!expanded"
         class="vertical-form__image"
       >
         <DriveThumbnail
@@ -226,10 +249,14 @@ const submit = async () => {
       </div>
 
       <MarkdownEditor
-        v-if="media"
+        v-if="ready"
+        :key="window.id"
         v-model="body"
+        v-model:expanded="expanded"
+        class="asset-editor"
+        :label="expanded ? fileName || label : undefined"
         placeholder="Enter markdown here"
-        :disabled="isDisabled"
+        :disabled="isDisabled || source === undefined"
         @dirty="setDirty"
       />
 
@@ -237,7 +264,7 @@ const submit = async () => {
         <va-button
           preset="outlined"
           type="submit"
-          :disabled="!file || isDisabled || window.status === ModalWindowStatus.SYNCED"
+          :disabled="saveDisabled"
           :loading="isLoading"
         >
           Save
@@ -246,3 +273,19 @@ const submit = async () => {
     </va-form>
   </div>
 </template>
+
+<style scoped lang="scss">
+.markdown-form {
+  overflow: auto;
+}
+.asset-editor {
+  flex: 1 0 15rem;
+  resize: none;
+}
+.asset-writing {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  background: var(--window-container-background);
+}
+</style>

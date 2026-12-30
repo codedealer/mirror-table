@@ -3,6 +3,9 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 export default defineNuxtPlugin((nuxtApp) => {
+  if (import.meta.env.DEV && useRoute().path === '/dev')
+    return;
+
   const config = useRuntimeConfig();
 
   const firebaseConfig = {

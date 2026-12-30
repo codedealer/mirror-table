@@ -11,6 +11,11 @@ const prototypes = [
     description: 'Explore local image crops and a mock parent save flow.',
   },
   {
+    id: 'markdown-editor',
+    label: 'Markdown editor',
+    description: 'Edit a local session plan. Changes disappear when you leave the lab.',
+  },
+  {
     id: 'markdown-styling',
     label: 'Markdown styling',
     description: 'Pick colors per Markdown treatment and watch a live sample re-render.',
@@ -115,6 +120,13 @@ const localDiceMacroAdapter = {
       >
         <VaCardTitle>Image framing lab</VaCardTitle>
         <VaCardContent><DevImageFramingLab /></VaCardContent>
+      </VaCard>
+
+      <VaCard
+        v-else-if="activePrototype === 'markdown-editor'"
+        class="prototype-view__content"
+      >
+        <VaCardContent><LazyDevMarkdownEditorLab /></VaCardContent>
       </VaCard>
 
       <VaCard

@@ -28,7 +28,19 @@ const widgetRef = computed(() => {
   ).withConverter(firestoreDataConverter<WidgetMarkdown>());
 });
 
-const widget = useFirestore(widgetRef);
+// VueUse retains the last snapshot while the next subscription loads.
+const snapshot = useFirestore(widgetRef);
+const widget = computed(() => snapshot.value && snapshot.value.id !== props.file?.appProperties.firestoreId
+  ? undefined
+  : snapshot.value);
+
+const fields = [
+  { key: 'content', label: 'Content', placeholder: 'Enter markdown here' },
+  { key: 'privateContent', label: 'Private Content', placeholder: 'This is only visible to the owner' },
+] as const;
+const expanded = ref<typeof fields[number]['key']>();
+const saving = ref(false);
+const editorSession = ref(0);
 
 const widgetModel = ref<
   Pick<WidgetMarkdown, 'content' | 'privateContent' | 'avatar'>
@@ -38,21 +50,36 @@ const widgetModel = ref<
   avatar: null,
 });
 
-// populate the model
-watchEffect(() => {
-  if (!widget.value) {
+// A rejected Firestore write can echo the optimistic document and then
+// roll it back. Keep the local text through both snapshots until retry.
+let preserveDraft = false;
+watch([() => props.file?.id, () => props.file?.appProperties.firestoreId], ([fileId], [previousFile, previousWidget]) => {
+  // Assigning the first Firestore ID after creation is still the same draft.
+  if (fileId === previousFile && !previousWidget)
     return;
-  }
 
-  widgetModel.value = {
-    content: widget.value.content,
-    privateContent: widget.value.privateContent,
-    avatar: widget.value.avatar ? structuredClone(toRaw(widget.value.avatar)) : null,
-  };
+  editorSession.value++;
+  expanded.value = undefined;
+  preserveDraft = false;
+  widgetModel.value = { content: '', privateContent: '', avatar: null };
+});
+
+// Metadata changes replace the whole snapshot. Only reload a field when its
+// saved text changes or a new widget opens, not when the other field changes.
+for (const { key } of fields) {
+  watch([editorSession, () => widget.value?.[key]], ([, text]) => {
+    if (widget.value && !preserveDraft)
+      widgetModel.value[key] = text ?? '';
+  }, { immediate: true });
+}
+watchEffect(() => {
+  if (widget.value)
+    widgetModel.value.avatar = widget.value.avatar ? structuredClone(toRaw(widget.value.avatar)) : null;
 });
 
 const isLoading = computed(() => (
-  props.window.status === ModalWindowStatus.LOADING
+  saving.value
+  || props.window.status === ModalWindowStatus.LOADING
   || props.file?.loading
   || (!!props.file?.appProperties.firestoreId && widget.value === undefined)
 ));
@@ -207,17 +234,13 @@ const saveImageSelection = () => editableThumbnail.value?.saveParent(async (imag
   }
 });
 
+const saveBlocked = computed(() => !props.file || isDisabled.value
+  || imageLoading.value || !imageReady.value || thumbnailPending.value
+  || (!widgetModel.value.content && !widgetModel.value.privateContent));
+
 const submit = async () => {
-  if (
-    !props.file
-    || isDisabled.value
-    || imageLoading.value
-    || !imageReady.value
-    || thumbnailPending.value
-    || (!widgetModel.value.content && !widgetModel.value.privateContent)
-  ) {
+  if (saveBlocked.value)
     return;
-  }
 
   checkDirty();
   if (props.window.status !== ModalWindowStatus.DIRTY) {
@@ -225,6 +248,8 @@ const submit = async () => {
   }
 
   try {
+    saving.value = true;
+    preserveDraft = true;
     windowStore.setWindowStatus(props.window, ModalWindowStatus.LOADING);
 
     const saved = await saveImageSelection();
@@ -232,6 +257,7 @@ const submit = async () => {
       throw new Error(thumbnailError.value || 'Failed to save the image selection.');
     }
 
+    preserveDraft = false;
     windowStore.setWindowStatus(props.window, ModalWindowStatus.SYNCED);
   } catch (e) {
     console.error(e);
@@ -239,6 +265,8 @@ const submit = async () => {
     notificationStore.error(extractErrorMessage(e));
 
     windowStore.setWindowStatus(props.window, ModalWindowStatus.ERROR);
+  } finally {
+    saving.value = false;
   }
 };
 </script>
@@ -251,9 +279,10 @@ const submit = async () => {
       <va-form
         tag="form"
         class="vertical-form window-form"
+        :class="{ 'widget-writing': expanded }"
         @submit.prevent="submit"
       >
-        <div class="horizontal-control">
+        <div v-show="!expanded" class="horizontal-control">
           <EditableDriveThumbnail
             ref="editableThumbnail"
             :selected-id="imageFileId"
@@ -271,34 +300,28 @@ const submit = async () => {
         </div>
 
         <MarkdownEditor
-          v-model="widgetModel.content"
-          label="Content"
-          placeholder="Enter markdown here"
+          v-for="field in fields"
+          v-show="!expanded || expanded === field.key"
+          :key="`${editorSession}:${field.key}`"
+          v-model="widgetModel[field.key]"
+          class="widget-editor"
+          :label="field.label"
+          :placeholder="field.placeholder"
           :disabled="isDisabled"
+          :expanded="expanded === field.key"
+          @update:expanded="expanded = $event ? field.key : undefined"
         />
 
-        <MarkdownEditor
-          v-model="widgetModel.privateContent"
-          label="Private Content"
-          placeholder="This is only visible to the owner"
-          :disabled="isDisabled"
-        />
-
-        <va-divider />
+        <va-divider v-if="!expanded" />
 
         <div class="vertical-form__actions">
           <va-button
             preset="outlined"
             type="submit"
-            :disabled="
-              window.status === ModalWindowStatus.SYNCED
-                || isDisabled
-                || imageLoading
-                || !imageReady
-                || thumbnailPending
-                || (!widgetModel.content && !widgetModel.privateContent)"
+            :disabled="saveBlocked || window.status === ModalWindowStatus.SYNCED"
+            :loading="isLoading"
           >
-            Save
+            {{ expanded ? 'Save widget' : 'Save' }}
           </va-button>
         </div>
       </va-form>
@@ -307,5 +330,15 @@ const submit = async () => {
 </template>
 
 <style scoped lang="scss">
-
+.widget-editor {
+  height: 18rem;
+  resize: vertical;
+}
+.widget-writing {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  overflow: auto;
+  background: var(--window-container-background);
+}
 </style>

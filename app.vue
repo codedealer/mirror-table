@@ -3,9 +3,11 @@ import { useMounted } from '@vueuse/core';
 
 // Route middleware can resolve Firebase before hydration. Match the server's loader first.
 const mounted = useMounted();
-const userStore = useUserStore();
 const route = useRoute();
-const { isAuthPending } = useAuthRouteBoundary(userStore, route);
+// The user store starts Google Identity Services even for signed-out visitors.
+const isAuthPending = import.meta.env.DEV && route.path === '/dev'
+  ? false
+  : useAuthRouteBoundary(useUserStore(), route).isAuthPending;
 </script>
 
 <template>
