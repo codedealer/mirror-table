@@ -5,6 +5,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cloneVNode, computed, defineComponent, h, nextTick, onBeforeUnmount, reactive, ref, shallowReactive, shallowRef, toRaw, toRef, watch, watchEffect } from 'vue';
 import EditableDriveThumbnail from '~/components/EditableDriveThumbnail.vue';
+import MarkdownEditor from '~/components/MarkdownEditor.vue';
 import WindowContainerWidgetCandelaPlayer from '~/components/WindowContainerWidgetCandelaPlayer.vue';
 import WindowContainerWidgetMarkdown from '~/components/WindowContainerWidgetMarkdown.vue';
 import WindowContainerWidgetNimbleGroup from '~/components/WindowContainerWidgetNimbleGroup.vue';
@@ -181,6 +182,7 @@ const MarkdownEditorStub = defineComponent({
 const componentStubs = {
   DriveThumbnail: DriveThumbnailStub,
   VaButton: VaButtonStub,
+  VaButtonGroup: PassthroughStub,
   VaPopover: VaPopoverStub,
   VaForm: VaFormStub,
   VaInput: VaInputStub,
@@ -297,6 +299,111 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+});
+
+it('keeps both Markdown drafts and histories separate through expansion, failed save, reopen and widget changes', async () => {
+  Object.assign(Range.prototype, {
+    getClientRects: () => [],
+    getBoundingClientRect: () => new DOMRect(),
+  });
+  const original = { id: 'widget-id', content: 'public', privateContent: 'secret', avatar: null };
+  activeWidget = ref(original);
+  mocks.firestore.value = activeWidget;
+  const open = () => mount(WindowContainerWidgetMarkdown, {
+    attachTo: document.body,
+    props: { window: windowFixture(), file: fileFixture() },
+    global: { components: { ...componentStubs, MarkdownEditor }, stubs: { ImageFramingEditor: true } },
+  });
+  let form = open();
+  const boxes = () => form.findAll<HTMLElement>('[role="textbox"]');
+  const drafts = () => boxes().map(box => box.text());
+  const undo = async (index: number) => {
+    const box = boxes()[index];
+    box.element.focus();
+    await box.trigger('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true });
+  };
+  const paste = async (index: number, text: string) => {
+    const box = boxes()[index].element;
+    box.focus();
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { getData: () => text } });
+    box.dispatchEvent(event);
+    await nextTick();
+  };
+  const submit = async () => {
+    await form.get('form').trigger('submit');
+    await flushPromises();
+  };
+  await flushPromises();
+  expect(boxes().map(box => box.attributes('aria-label'))).toEqual(['Content', 'Private Content']);
+  await paste(1, 'my ');
+  await form.findAll('[title="Markdown source"]')[1].trigger('click');
+  await form.findAll('[title="Expand editor"]')[1].trigger('click');
+  expect(boxes().map(box => box.isVisible())).toEqual([false, true]);
+  expect(form.get('[type="submit"]').text()).toBe('Save widget');
+  await form.get('[title="Return to compact editor"]').trigger('click');
+  expect(form.findAll('[title="Markdown source"]').map(button => button.attributes('aria-pressed'))).toEqual(['false', 'true']);
+  expect(widgetStore.updateWidget).not.toHaveBeenCalled();
+  await paste(0, 'new ');
+  activeWidget.value = { ...original, enabled: true };
+  await nextTick();
+  expect(drafts()).toEqual(['new public', 'my secret']);
+  await undo(0);
+  expect(drafts()).toEqual(['public', 'my secret']);
+  await undo(1);
+  expect(drafts()).toEqual(['public', 'secret']);
+  await paste(1, 'my ');
+  await paste(0, 'our ');
+  await form.findAll('[title="Expand editor"]')[0].trigger('click');
+  expect(boxes().map(box => box.isVisible())).toEqual([true, false]);
+  await form.setProps({ blocked: true });
+  await submit();
+  expect(widgetStore.updateWidget).not.toHaveBeenCalled();
+  await form.setProps({ blocked: false });
+  widgetStore.updateWidget.mockImplementationOnce(async (_, payload) => {
+    activeWidget.value = { ...original, ...payload };
+    await nextTick();
+    activeWidget.value = original;
+    return false;
+  });
+  await submit();
+  expect(drafts()).toEqual(['our public', 'my secret']);
+  const pending = deferred<boolean>();
+  widgetStore.updateWidget.mockImplementationOnce(async (_, payload) => {
+    activeWidget.value = { ...original, ...payload };
+    return pending.promise;
+  });
+  await submit();
+  expect(form.get('[type="submit"]').attributes('disabled')).toBeDefined();
+  expect(boxes().every(box => box.attributes('contenteditable') === 'false')).toBe(true);
+  await submit();
+  pending.resolve(true);
+  await flushPromises();
+  expect(widgetStore.updateWidget).toHaveBeenCalledTimes(2);
+  expect(activeWidget.value).toEqual({ ...original, content: 'our public', privateContent: 'my secret' });
+  await form.get('[title="Return to compact editor"]').trigger('click');
+  await undo(0);
+  await undo(1);
+  expect(drafts()).toEqual(['public', 'secret']);
+  form.unmount();
+  form = open();
+  await flushPromises();
+  expect(drafts()).toEqual(['our public', 'my secret']);
+  await paste(1, 'another ');
+  activeWidget.value = { ...activeWidget.value, content: 'remote edit' };
+  await nextTick();
+  expect(drafts()).toEqual(['remote edit', 'another my secret']);
+  await form.findAll('[title="Expand editor"]')[1].trigger('click');
+  const file = fileFixture('second');
+  file.appProperties.firestoreId = 'second-id';
+  await form.setProps({ file });
+  expect(boxes().every(box => box.attributes('contenteditable') === 'false')).toBe(true);
+  expect(form.text()).not.toContain('secret');
+  activeWidget.value = { ...original, id: 'second-id', content: 'second', privateContent: 'another my secret' };
+  await flushPromises();
+  await undo(1);
+  expect(drafts()).toEqual(['second', 'another my secret']);
+  form.unmount();
 });
 
 describe('real editable-thumbnail parent interactions', () => {

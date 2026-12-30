@@ -34,7 +34,8 @@ watchEffect(() => {
     windowStore.setWindowStatus(props.window, ModalWindowStatus.LOADING);
   } else if (file.value?.trashed) {
     windowStore.setWindowStatus(props.window, ModalWindowStatus.SYNCED);
-  } else if (props.window.status !== ModalWindowStatus.DIRTY) {
+  } else if (props.window.status !== ModalWindowStatus.DIRTY
+    && !(file.value?.appProperties.template === WidgetTemplates.MARKDOWN && props.window.status === ModalWindowStatus.ERROR)) {
     windowStore.setWindowStatus(props.window, ModalWindowStatus.SYNCED);
   }
 });

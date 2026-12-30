@@ -3,6 +3,17 @@ import type { EditorView, ViewUpdate } from '@codemirror/view';
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
 import { Decoration, ViewPlugin, WidgetType } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
+import MarkdownIt from 'markdown-it';
+
+const markdown = new MarkdownIt();
+
+// Match the saved renderer's decoding of angle brackets, escapes and entities
+// before deciding whether the destination can be hidden behind its label.
+function acceptsDestination(raw: string): boolean {
+  const destination = markdown.helpers.parseLinkDestination(raw, 0, raw.length);
+  return destination.ok && destination.pos === raw.length
+    && markdown.validateLink(markdown.normalizeLink(destination.str));
+}
 
 export const source = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.heading, color: '#80e9ef', fontWeight: 'bold' },
@@ -53,6 +64,29 @@ function renderPreview(view: EditorView) {
       from,
       to,
       enter(node) {
+        if (node.name === 'FencedCode') {
+          decorations.push(Decoration.mark({ class: 'md-fence' }).range(node.from, node.to));
+          return false;
+        }
+        if (node.name === 'Link') {
+          // Only collapse complete, single-line inline links. References,
+          // potentially unsafe destinations and images stay literal.
+          const close = node.node.getChildren('LinkMark')[1];
+          const url = node.node.getChild('URL');
+          if (!close || close.from <= node.from + 1 || !url || state.doc.lineAt(node.from).to < node.to
+            || !/^\]\(/.test(state.sliceDoc(close.from, url.from))
+            || !acceptsDestination(state.sliceDoc(url.from, url.to))) {
+            return;
+          }
+          const active = view.hasFocus && selection.from < node.to && selection.to > node.from;
+          const delimiter = active ? Decoration.mark({ class: 'md-delimiter' }) : concealed;
+          decorations.push(
+            delimiter.range(node.from, node.from + 1),
+            Decoration.mark({ class: 'md-link' }).range(node.from + 1, close.from),
+            delimiter.range(close.from, node.to),
+          );
+          return;
+        }
         const style = inlineStyles.get(node.name);
         if (style) {
           const { firstChild: open, lastChild: close } = node.node;

@@ -15,6 +15,9 @@ export default defineNuxtConfig({
       ],
       link: [
         { rel: 'icon', type: 'image/svg+xml', href: '/logo.svg' },
+        // Vuestic's default stylesheet only supplies bold italics, even for regular emphasis.
+        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/css2?family=Source+Sans+Pro:ital,wght@0,400;0,700;1,400;1,700&display=swap' },
+        { rel: 'stylesheet', href: 'https://fonts.googleapis.com/icon?family=Material+Icons&display=swap' },
       ],
     },
     layoutTransition: {
@@ -68,5 +71,6 @@ export default defineNuxtConfig({
   },
   vuestic: {
     css: ['reset', 'typography'],
+    fonts: false,
   },
 })

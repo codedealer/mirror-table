@@ -1,4 +1,11 @@
-export default defineNuxtRouteMiddleware(async (to, _from) => {
+
+export default defineNuxtRouteMiddleware(async (to, from) => {
+  // Crossing the lab boundary requires a fresh app with or without Firebase.
+  if (import.meta.dev && from.matched.length && (from.path === '/dev') !== (to.path === '/dev')) {
+    reloadNuxtApp({ path: to.fullPath, force: true });
+    return abortNavigation();
+  }
+
   if (to.path === '/dev') {
     if (!import.meta.dev) {
       return abortNavigation(createError({

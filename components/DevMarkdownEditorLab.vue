@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import CandidateEditor from './MarkdownEditorLab/CandidateEditor.vue';
+import MarkdownEditor from './MarkdownEditor.vue';
 import { sessionPlan } from './MarkdownEditorLab/sessionPlan';
 
+const expanded = ref(false);
 const draft = ref(sessionPlan);
 </script>
 
 <template>
-  <div>
-    <div class="sample-controls">
+  <div :class="{ 'markdown-writing': expanded }">
+    <div v-if="!expanded" class="sample-controls">
       <span>{{ draft === sessionPlan ? 'Original sample' : 'Edited locally' }} · {{ draft.match(/\S+/g)?.length ?? 0 }} words</span>
       <VaButton preset="plain" size="small" @click="draft = ''">
         Clear
@@ -16,11 +17,20 @@ const draft = ref(sessionPlan);
         Reset
       </VaButton>
     </div>
-    <CandidateEditor v-model="draft" />
+    <MarkdownEditor v-model="draft" v-model:expanded="expanded" label="Private Content" />
   </div>
 </template>
 
 <style scoped>
+:global(.dev-layout:has(.markdown-writing) .dev-layout__sidebar) {
+  display: none;
+}
+.markdown-writing {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: var(--va-background-primary);
+}
 .sample-controls {
   display: flex;
   align-items: center;
